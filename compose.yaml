@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:19.0-trixie
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18+ images keep data in a versioned subfolder, so mount the parent, not .../data
+      - db_data:/var/lib/postgresql
+
+volumes:
+  db_data:
