@@ -24,7 +24,8 @@ No linter or formatter is configured.
 ## Database
 
 ```sh
-docker compose up -d                     # start Postgres 19 on 127.0.0.1:5432
+make up                                  # start Postgres 19 on 127.0.0.1:5432 (also: start, stop, status)
+make down                                # DELETES the database volume; use `make stop` to keep data
 docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 ```
 
