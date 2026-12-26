@@ -41,6 +41,11 @@ Use Qdrant to store and search the extracted text, not Elasticsearch: self-manag
 - The local service has no API key and is only reachable from this machine. Set an API key and TLS before exposing it anywhere else.
 - The image is pinned in `compose.yaml`. Don't switch it to `latest`.
 
+## Frontend
+
+- Pages are Django templates that extend `templates/base.html`, which loads Bootstrap from the jsDelivr CDN. Style with Bootstrap classes; don't add Tailwind, React or a CSS build step.
+- When upgrading Bootstrap, update the version and the `integrity` hash in both the CSS and JS tags, or browsers will block the files.
+
 ## Structure
 
 - `config/` is the Django project package (settings, root URLs, WSGI/ASGI), not an app. Feature code goes in separate apps at the repository root, next to `manage.py`. There are none yet.
