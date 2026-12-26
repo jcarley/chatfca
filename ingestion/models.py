@@ -10,7 +10,7 @@ class Document(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
     file = models.FileField(
         max_length=255,
-        validators=[FileExtensionValidator(['docx', 'pdf', 'md'])],
+        validators=[FileExtensionValidator(["docx", "pdf", "md"])],
     )
     original_name = models.CharField(max_length=255)
     sha256 = models.CharField(max_length=64, unique=True)
