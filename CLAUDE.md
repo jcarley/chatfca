@@ -37,6 +37,7 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 - Compose needs a `.env` file (gitignored) with `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`. They only apply when the data volume is first created; later edits don't change an existing database.
 - `config/settings.py` loads the same `.env`, which must also define `SECRET_KEY` (single-quote it, since it can contain `$` or `#`), and connects to this database, so the `db` service must be running for migrations and any test that uses the database.
 
+- `make superuser` creates the admin user from `DJANGO_SUPERUSER_USERNAME` and `DJANGO_SUPERUSER_PASSWORD` in `.env`. It only creates: later edits to `.env` don't change an existing user (use `manage.py changepassword`). Run it again after `make down` and `make migrate`.
 - Give every model a UUIDv7 primary key: `id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)`.
 - Uploaded documents are saved to `ingestion/uploads/` (`MEDIA_ROOT`, gitignored) and recorded in `ingestion.Document`. `make down` deletes the rows but not the files, so empty that folder too, or re-uploading leaves second copies there.
 

@@ -1,7 +1,9 @@
 import uuid
 
 from django.core.validators import FileExtensionValidator
-from django.db import models
+from django.db import models, transaction
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 
 class Document(models.Model):
@@ -16,3 +18,9 @@ class Document(models.Model):
 
     def __str__(self):
         return self.original_name
+
+
+@receiver(post_delete, sender=Document)
+def delete_document_file(sender, instance, **kwargs):
+    # Wait for the commit so a rolled-back delete doesn't lose the file.
+    transaction.on_commit(lambda: instance.file.delete(save=False))

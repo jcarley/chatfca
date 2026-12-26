@@ -80,3 +80,42 @@ def test_same_name_with_new_content_keeps_both(upload, upload_storage, document_
     assert response.status_code == 201
     assert Document.objects.filter(original_name='existing.pdf').count() == 2
     assert len(saved_files(upload_storage)) == 2
+
+
+def test_admin_shows_documents_but_cannot_add(admin_client, document_factory):
+    document = document_factory()
+
+    listing = admin_client.get(reverse('admin:ingestion_document_changelist'))
+    detail = admin_client.get(reverse('admin:ingestion_document_change', args=[document.pk]))
+    add = admin_client.get(reverse('admin:ingestion_document_add'))
+
+    assert 'existing.pdf' in listing.text
+    assert detail.status_code == 200
+    assert add.status_code == 403
+
+
+def test_admin_bulk_delete_removes_files(
+    admin_client, upload_storage, document_factory, django_capture_on_commit_callbacks
+):
+    document = document_factory()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        admin_client.post(
+            reverse('admin:ingestion_document_changelist'),
+            {'action': 'delete_selected', '_selected_action': [document.pk], 'post': 'yes'},
+        )
+
+    assert not Document.objects.exists()
+    assert saved_files(upload_storage) == []
+
+
+def test_file_is_kept_until_the_delete_commits(
+    upload_storage, document_factory, django_capture_on_commit_callbacks
+):
+    document = document_factory()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        document.delete()
+        assert len(saved_files(upload_storage)) == 1
+
+    assert saved_files(upload_storage) == []

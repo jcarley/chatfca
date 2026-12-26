@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down start stop status migrate run
+.PHONY: help up down start stop status migrate run superuser
 
 help: ## show this help
 	@awk -F ':.*## ' '/^[a-zA-Z0-9_-]+:.*## / {printf "%-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -24,3 +24,6 @@ migrate: ## apply database migrations
 
 run: ## start the dev server on http://127.0.0.1:8000
 	uv run python manage.py runserver
+
+superuser: ## create the admin user from DJANGO_SUPERUSER_* in .env
+	uv run python manage.py createsuperuser --noinput --email ""
