@@ -24,13 +24,22 @@ No linter or formatter is configured.
 ## Database
 
 ```sh
-make up                                  # start Postgres 19 on 127.0.0.1:5432 (also: start, stop, status)
-make down                                # DELETES the database volume; use `make stop` to keep data
+make up                                  # start Postgres 19 on 127.0.0.1:5432 and Qdrant on 127.0.0.1:6333 (also: start, stop, status)
+make down                                # DELETES the Postgres and Qdrant volumes; use `make stop` to keep data
 docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 ```
 
 - Compose needs a `.env` file (gitignored) with `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`. They only apply when the data volume is first created; later edits don't change an existing database.
 - `config/settings.py` loads the same `.env`, which must also define `SECRET_KEY` (single-quote it, since it can contain `$` or `#`), and connects to this database, so the `db` service must be running for migrations and any test that uses the database.
+
+## Vector store
+
+Use Qdrant to store and search the extracted text, not Elasticsearch: self-managed Elasticsearch requires an Enterprise license for built-in hybrid search (RRF), and Qdrant includes it for free.
+
+- Postgres is the source of truth for documents and their metadata. Treat Qdrant as an index that can be rebuilt from it.
+- Search needs both keyword (BM25) and semantic matching, because users ask for exact citations such as "§ 614.4245" or "BL-064".
+- The local service has no API key and is only reachable from this machine. Set an API key and TLS before exposing it anywhere else.
+- The image is pinned in `compose.yaml`. Don't switch it to `latest`.
 
 ## Structure
 

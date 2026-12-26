@@ -11,5 +11,14 @@ services:
       # Postgres 18+ images keep data in a versioned subfolder, so mount the parent, not .../data
       - db_data:/var/lib/postgresql
 
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    ports:
+      # No API key is set, so keep this bound to loopback
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
 volumes:
   db_data:
+  qdrant_data:
