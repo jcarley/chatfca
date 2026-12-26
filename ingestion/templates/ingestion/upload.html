@@ -1,0 +1,104 @@
+{% extends 'base.html' %}
+
+{% block title %}Upload documents | ChatFCA{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Upload documents</h1>
+
+<form id="upload-form" class="mb-4">
+  {% csrf_token %}
+  <label for="files" class="form-label">Documents</label>
+  <div class="input-group">
+    <input type="file" id="files" class="form-control" accept=".docx,.pdf,.md" aria-describedby="files-help" multiple required>
+    <button type="submit" id="upload-button" class="btn btn-primary">Upload</button>
+  </div>
+  <div id="files-help" class="form-text">Word (.docx), PDF or Markdown (.md)</div>
+</form>
+
+<p id="summary" role="status"></p>
+<ul id="results" class="list-group"></ul>
+
+<template id="result-template">
+  <li class="list-group-item">
+    <div class="d-flex justify-content-between gap-3 mb-2">
+      <span class="file-name text-break"></span>
+      <span class="file-status text-end">Waiting</span>
+    </div>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="progress-bar" style="width: 0%"></div>
+    </div>
+  </li>
+</template>
+
+<script src="https://cdn.jsdelivr.net/npm/axios@1.23.0/dist/axios.min.js" integrity="sha384-OwnW2fWckdSNcoi8c0JgJzne6pnHkxfEipDpFyEgpItsDjTU2U53+eHXCglpbmN4" crossorigin="anonymous"></script>
+<script>
+  const form = document.getElementById('upload-form');
+  const input = document.getElementById('files');
+  const button = document.getElementById('upload-button');
+  const summary = document.getElementById('summary');
+  const results = document.getElementById('results');
+  const template = document.getElementById('result-template');
+
+  function addRow(file) {
+    const row = template.content.firstElementChild.cloneNode(true);
+    row.querySelector('.file-name').textContent = file.name;
+    row.querySelector('.progress').setAttribute('aria-label', `Upload progress for ${file.name}`);
+    results.append(row);
+    return row;
+  }
+
+  function setProgress(row, percent) {
+    row.querySelector('.progress').setAttribute('aria-valuenow', percent);
+    row.querySelector('.progress-bar').style.width = `${percent}%`;
+  }
+
+  function setStatus(row, text, color) {
+    const status = row.querySelector('.file-status');
+    status.textContent = text;
+    status.classList.add(`text-${color}-emphasis`);
+    row.querySelector('.progress-bar').classList.add(`bg-${color}`);
+  }
+
+  async function send(file, row) {
+    const data = new FormData(form); // carries the CSRF token
+    data.append('file', file);
+    row.querySelector('.file-status').textContent = 'Uploading';
+    try {
+      const response = await axios.post(window.location.pathname, data, {
+        onUploadProgress: ({ loaded, total }) => {
+          if (total) setProgress(row, Math.round((loaded / total) * 100));
+        },
+      });
+      setProgress(row, 100);
+      if (response.data.status === 'duplicate') {
+        setStatus(row, 'Already uploaded', 'warning');
+      } else {
+        setStatus(row, 'Uploaded', 'success');
+      }
+      return response.data.status;
+    } catch (error) {
+      const message = error.response
+        ? error.response.data?.error ?? `Server error (${error.response.status})`
+        : 'Could not reach the server, or the file could not be read';
+      setStatus(row, message, 'danger');
+      return 'error';
+    }
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const uploads = Array.from(input.files, (file) => ({ file, row: null }));
+    const counts = { uploaded: 0, duplicate: 0, error: 0 };
+
+    input.disabled = button.disabled = true;
+    summary.textContent = `Uploading ${uploads.length} file(s)…`;
+    results.replaceChildren();
+    for (const upload of uploads) upload.row = addRow(upload.file);
+    for (const { file, row } of uploads) counts[await send(file, row)] += 1;
+
+    summary.textContent = `${counts.uploaded} uploaded, ${counts.duplicate} skipped, ${counts.error} failed`;
+    form.reset();
+    input.disabled = button.disabled = false;
+  });
+</script>
+{% endblock %}

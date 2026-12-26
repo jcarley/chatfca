@@ -9,3 +9,15 @@ dependencies = [
     "psycopg[binary]>=3.3.11",
     "python-dotenv>=1.2.4",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-django>=4.14.0",
+    "pytest-django-factories>=0.2.3",
+    "pytest-django-filefield>=0.1.2",
+]
+
+[tool.pytest]
+DJANGO_SETTINGS_MODULE = "config.settings"
+python_files = ["tests.py", "test_*.py"]

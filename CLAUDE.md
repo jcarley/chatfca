@@ -15,11 +15,16 @@ uv run python manage.py makemigrations
 uv run python manage.py migrate
 uv run python manage.py check
 
-uv run python manage.py test             # all tests
-uv run python manage.py test <app>.tests.<TestCase>.<test_method>   # one test
+uv run pytest                            # all tests
+uv run pytest ingestion/tests.py::<test_name>   # one test
 ```
 
 No linter or formatter is configured.
+
+## Tests
+
+- Write pytest functions, not Django `TestCase` classes. Tests that use the database need the `db` service running.
+- `ingestion/conftest.py` sends every `FileField` to a temporary folder (via `pytest-django-filefield`) and defines model factories (via `pytest-django-factories`). That storage fixture only covers `ingestion/`; move it to a root `conftest.py` when another app stores files.
 
 ## Database
 
@@ -31,6 +36,9 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 
 - Compose needs a `.env` file (gitignored) with `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`. They only apply when the data volume is first created; later edits don't change an existing database.
 - `config/settings.py` loads the same `.env`, which must also define `SECRET_KEY` (single-quote it, since it can contain `$` or `#`), and connects to this database, so the `db` service must be running for migrations and any test that uses the database.
+
+- Give every model a UUIDv7 primary key: `id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)`.
+- Uploaded documents are saved to `ingestion/uploads/` (`MEDIA_ROOT`, gitignored) and recorded in `ingestion.Document`. `make down` deletes the rows but not the files, so empty that folder too, or re-uploading leaves second copies there.
 
 ## Vector store
 
@@ -45,8 +53,10 @@ Use Qdrant to store and search the extracted text, not Elasticsearch: self-manag
 
 - Pages are Django templates that extend `templates/base.html`, which loads Bootstrap from the jsDelivr CDN. Style with Bootstrap classes; don't add Tailwind, React or a CSS build step.
 - When upgrading Bootstrap, update the version and the `integrity` hash in both the CSS and JS tags, or browsers will block the files.
+- The upload page loads axios from jsDelivr. Update its version and `integrity` hash together too.
 
 ## Structure
 
-- `config/` is the Django project package (settings, root URLs, WSGI/ASGI), not an app. Feature code goes in separate apps at the repository root, next to `manage.py`. There are none yet.
+- `config/` is the Django project package (settings, root URLs, WSGI/ASGI), not an app. Feature code goes in separate apps at the repository root, next to `manage.py`.
+- `ingestion/` is the app for getting documents in. Its upload page is at `/ingestion/upload/`.
 - `.python-version` pins the standard (GIL) build of Python 3.15 because `psycopg[binary]` has no free-threaded wheels.

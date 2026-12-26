@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down start stop status
+.PHONY: help up down start stop status migrate run
 
 help: ## show this help
 	@awk -F ':.*## ' '/^[a-zA-Z0-9_-]+:.*## / {printf "%-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -18,3 +18,9 @@ stop: ## stop the services without removing them
 
 status: ## show all services, including stopped ones
 	docker compose ps -a
+
+migrate: ## apply database migrations
+	uv run python manage.py migrate
+
+run: ## start the dev server on http://127.0.0.1:8000
+	uv run python manage.py runserver
