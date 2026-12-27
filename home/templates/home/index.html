@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<h1>ChatFCA</h1>
+<p class="lead mb-4">Ask questions about Farm Credit Administration regulations and guidance.</p>
+
+<div class="row g-4">
+  <div class="col-md-6">
+    <div class="card h-100">
+      <div class="card-body">
+        <h2 class="card-title h5">Chat</h2>
+        <p class="card-text">Ask a question about the documents that have been uploaded.</p>
+        <a href="{% url 'chat:index' %}" class="btn btn-primary">Open chat</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card h-100">
+      <div class="card-body">
+        <h2 class="card-title h5">Documents</h2>
+        <p class="card-text">Add Word, PDF or Markdown files for ChatFCA to use.</p>
+        <a href="{% url 'ingestion:upload' %}" class="btn btn-primary">Upload documents</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
