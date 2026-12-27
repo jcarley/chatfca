@@ -1,6 +1,10 @@
+from itertools import batched
+
 import docx
+from django.conf import settings
 from docx.table import Table
 from langchain_core.documents import Document as TextDocument
+from langchain_ollama import OllamaEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pdf_oxide import PdfDocument
 
@@ -26,6 +30,10 @@ def load_document(document):
         with open(path, encoding="utf-8-sig") as file:
             docs = [TextDocument(file.read(), metadata=metadata)]
 
+    for doc in docs:
+        # Postgres text can't hold NUL characters, which some files contain.
+        doc.page_content = doc.page_content.replace("\x00", "")
+
     if not any(doc.page_content.strip() for doc in docs):
         raise ValueError("No text found. If this is a scanned document, it needs OCR.")
     return docs
@@ -43,9 +51,26 @@ def _docx_text(path):
     return "\n".join(blocks)
 
 
-def split_docs(documents, chunk_size=200, chunk_overlap=20):
+def split_docs(documents, chunk_size=1500, chunk_overlap=200):
     text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=chunk_size, chunk_overlap=chunk_overlap
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        # Break where a new section of a regulation starts, if possible.
+        separators=["\n§ ", "\n\n", "\n", " ", ""],
     )
     docs = text_splitter.split_documents(documents)
     return docs
+
+
+def embed_chunks(chunks):
+    """Return one vector per chunk, from the Ollama server."""
+    embeddings = OllamaEmbeddings(
+        model="qwen3-embedding:8b",
+        base_url=settings.OLLAMA_URL,
+        # Generous, because several documents can be waiting for the same model.
+        client_kwargs={"timeout": 300},
+    )
+    vectors = []
+    for batch in batched(chunks, 32, strict=False):
+        vectors += embeddings.embed_documents([chunk.page_content for chunk in batch])
+    return vectors

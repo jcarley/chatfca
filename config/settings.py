@@ -138,6 +138,12 @@ STATIC_URL = 'static/'
 MEDIA_ROOT = BASE_DIR / 'uploads'
 
 
+# Document chunks are embedded by Ollama and stored in Qdrant.
+
+OLLAMA_URL = os.environ.get('OLLAMA_URL', 'http://127.0.0.1:11434')
+QDRANT_URL = 'http://127.0.0.1:6333'
+
+
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 

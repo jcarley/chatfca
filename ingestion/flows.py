@@ -12,7 +12,12 @@ django.setup()
 from prefect import flow, get_run_logger  # noqa: E402
 
 from ingestion.models import Document  # noqa: E402
-from ingestion.services import load_document, split_docs  # noqa: E402
+from ingestion.services import embed_chunks, load_document, split_docs  # noqa: E402
+from ingestion.vectors import (  # noqa: E402
+    create_collection,
+    delete_chunks,
+    save_chunks,
+)
 
 
 @flow
@@ -26,13 +31,17 @@ def process_document(document_id: UUID):
     document.set_status(Document.Status.PROCESSING)
     try:
         docs = load_document(document)
-        # Postgres text can't hold NUL characters, which some files contain.
-        document.content = "\f".join(doc.page_content for doc in docs).replace("\x00", "")
+        document.content = "\f".join(doc.page_content for doc in docs)
         # As in set_status(), update_fields keeps a deleted document from being re-created.
         document.save(update_fields=["content", "updated_at"])
         chunks = split_docs(docs)
-        # The chunks aren't stored yet, so only their count is recorded.
-        logger.info("Split %s into %d chunks", document.original_name, len(chunks))
+        save_chunks(document.pk, chunks, embed_chunks(chunks))
+        logger.info("Stored %d chunks of %s", len(chunks), document.original_name)
+        if not Document.objects.filter(pk=document.pk).exists():
+            # Deleted during this run, so its chunks were saved after the cleanup.
+            delete_chunks(document.pk)
+            logger.warning("%s was deleted during processing", document.original_name)
+            return
     except Exception as error:
         document.set_status(Document.Status.FAILED, str(error) or repr(error))
         raise
@@ -40,4 +49,5 @@ def process_document(document_id: UUID):
 
 
 if __name__ == "__main__":
+    create_collection()
     process_document.serve(name="default")

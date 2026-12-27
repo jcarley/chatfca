@@ -7,16 +7,14 @@ requires-python = ">=3.15.3"
 dependencies = [
     "django>=6.1.4",
     "langchain>=1.7.1",
-    "langchain-community>=0.4.2",
     "langchain-ollama>=1.2.0",
-    "langchain-qdrant>=1.2.0",
     "langchain-text-splitters>=1.2.0",
     "pdf-oxide>=0.3.82",
     "prefect>=3.9.9",
     "psycopg[binary]>=3.3.11",
     "python-docx>=1.2.0",
     "python-dotenv>=1.2.4",
-    "sentence-transformers>=6.3.0",
+    "qdrant-client>=1.21.0",
 ]
 
 [dependency-groups]

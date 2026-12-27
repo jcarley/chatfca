@@ -1,9 +1,12 @@
 import uuid
+from functools import partial
 
 from django.core.validators import FileExtensionValidator
 from django.db import models, transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+
+from .vectors import delete_chunks
 
 
 class Document(models.Model):
@@ -40,6 +43,9 @@ class Document(models.Model):
 
 
 @receiver(post_delete, sender=Document)
-def delete_document_file(sender, instance, **kwargs):
+def delete_document_data(sender, instance, **kwargs):
     # Wait for the commit so a rolled-back delete doesn't lose the file.
     transaction.on_commit(lambda: instance.file.delete(save=False))
+    # Django clears instance.pk later, so read it now. robust: if Qdrant is down, log it
+    # and let the delete succeed.
+    transaction.on_commit(partial(delete_chunks, instance.pk), robust=True)

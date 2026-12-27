@@ -5,12 +5,14 @@ import docx
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from langchain_core.documents import Document as TextDocument
 from pdf_oxide import Pdf
 from prefect.logging import disable_run_logger
 
 from ingestion.flows import process_document
 from ingestion.models import Document
-from ingestion.services import load_document
+from ingestion.services import OllamaEmbeddings, load_document, split_docs
+from ingestion.vectors import COLLECTION
 
 pytestmark = pytest.mark.django_db
 
@@ -267,6 +269,135 @@ def test_nul_characters_are_removed(upload):
 
     assert document.status == Document.Status.DONE
     assert document.content == "BL-064"
+
+
+@pytest.fixture
+def stored_chunks(qdrant):
+    def payloads():
+        points, _ = qdrant.scroll(COLLECTION, limit=1000)
+        return sorted((point.payload for point in points), key=lambda p: p["chunk"])
+
+    return payloads
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "page"),
+    [
+        ("manual.pdf", pdf_bytes("See § 614.4245"), {"page": 1}),
+        ("manual.md", "See § 614.4245".encode(), {}),
+    ],
+)
+def test_chunks_are_stored(upload, stored_chunks, name, content, page):
+    upload(name, content)
+    document = Document.objects.get()
+
+    process(document)
+
+    assert stored_chunks() == [
+        {
+            "document_id": str(document.pk),
+            "source": name,
+            "chunk": 0,
+            "text": "See § 614.4245",
+            **page,
+        }
+    ]
+
+
+def test_processing_again_replaces_chunks(upload, stored_chunks):
+    upload("manual.md", b"word " * 1000)
+    document = Document.objects.get()
+    process(document)
+    assert len(stored_chunks()) > 1
+
+    with open(document.file.path, "w") as file:
+        file.write("shorter")
+    process(document)
+
+    assert [chunk["text"] for chunk in stored_chunks()] == ["shorter"]
+
+
+def test_embedding_failure_keeps_old_chunks(upload, stored_chunks, monkeypatch):
+    upload("manual.md", b"content")
+    document = Document.objects.get()
+    process(document)
+    before = stored_chunks()
+
+    def fail(self, texts):
+        raise ConnectionError("Ollama is down")
+
+    monkeypatch.setattr(OllamaEmbeddings, "embed_documents", fail)
+    with pytest.raises(ConnectionError):
+        process(document)
+
+    document.refresh_from_db()
+    assert document.status == Document.Status.FAILED
+    assert document.error == "Ollama is down"
+    assert stored_chunks() == before
+
+
+def test_delete_removes_only_its_own_chunks(
+    admin_client, upload, stored_chunks, django_capture_on_commit_callbacks
+):
+    upload("a.md", b"first")
+    upload("b.md", b"second")
+    for document in Document.objects.all():
+        process(document)
+    first = Document.objects.get(original_name="a.md")
+
+    with django_capture_on_commit_callbacks(execute=True):
+        admin_client.post(
+            reverse("admin:ingestion_document_delete", args=[first.pk]), {"post": "yes"}
+        )
+
+    assert [chunk["source"] for chunk in stored_chunks()] == ["b.md"]
+
+
+def test_delete_succeeds_when_qdrant_is_down(
+    upload_storage, document_factory, monkeypatch, django_capture_on_commit_callbacks
+):
+    def fail():
+        raise ConnectionError("Qdrant is down")
+
+    monkeypatch.setattr("ingestion.vectors.get_client", fail)
+    document = document_factory()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        document.delete()
+
+    assert not Document.objects.exists()
+    assert saved_files(upload_storage) == []
+
+
+def test_document_deleted_while_processing_leaves_no_chunks(
+    upload, stored_chunks, monkeypatch
+):
+    upload("manual.md", b"content")
+    document = Document.objects.get()
+    embed = OllamaEmbeddings.embed_documents
+
+    def delete_then_embed(self, texts):
+        Document.objects.all().delete()
+        return embed(self, texts)
+
+    monkeypatch.setattr(OllamaEmbeddings, "embed_documents", delete_then_embed)
+    with disable_run_logger():
+        process_document.fn(document.pk)
+
+    assert stored_chunks() == []
+    assert not Document.objects.exists()
+
+
+def test_split_starts_a_chunk_at_each_section():
+    sections = [f"§ 614.{number} Title. " + "word " * 200 for number in range(3)]
+
+    chunks = split_docs([TextDocument("\n".join(sections))])
+
+    assert [chunk.page_content[:9] for chunk in chunks] == [
+        "§ 614.0 T",
+        "§ 614.1 T",
+        "§ 614.2 T",
+    ]
 
 
 def test_deleted_document_is_skipped():

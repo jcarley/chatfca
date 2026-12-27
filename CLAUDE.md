@@ -48,13 +48,13 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 
 ## Document processing
 
-Each upload queues its own Prefect flow run, which extracts the text in the worker, saves it in `Document.content` and splits it. The chunks aren't stored yet.
+Each upload queues its own Prefect flow run, which extracts the text in the worker, saves it in `Document.content`, splits it, embeds the chunks with Ollama and stores them in Qdrant.
 
 ```sh
 make worker                              # process queued documents; runs show at http://127.0.0.1:4200
 ```
 
-- Run `make worker` once before the first upload (and after `make down`): it registers the `process-document/default` deployment that uploads are sent to.
+- Run `make worker` once before the first upload (and after `make down`): it registers the `process-document/default` deployment that uploads are sent to and creates the Qdrant collection.
 - `Document.status` and `Document.error` hold the result. Change them with `set_status()`, not `QuerySet.update()`, which skips `updated_at`.
 - In `Document.content`, `\f` separates the pages of a PDF, so page numbers can be recovered from it. Other formats have no pages: don't split their text on `\f`.
 - If Prefect can't be reached, the upload still succeeds and the document stays pending. Requeue it, or one that failed or got stuck in processing, with "Process again" in the admin.
@@ -71,6 +71,12 @@ Use Qdrant to store and search the extracted text, not Elasticsearch: self-manag
 - Search needs both keyword (BM25) and semantic matching, because users ask for exact citations such as "§ 614.4245" or "BL-064".
 - The local service has no API key and is only reachable from this machine. Set an API key and TLS before exposing it anywhere else.
 - The image is pinned in `compose.yaml`. Don't switch it to `latest`.
+
+- Chunks are in the `document_chunks` collection, defined in `ingestion/vectors.py`. The text index on `text` provides BM25 (`models.TextQuery` with `using="text"`).
+- Embeddings come from `qwen3-embedding:8b` on the Ollama server at `OLLAMA_URL` in `.env` (default `http://127.0.0.1:11434`). Ollama has no login, so don't open its port widely.
+- After changing the embedding model, delete the collection, restart the worker and process every document again. Vectors from different models can't be compared.
+- When searching, prefix the question with `Instruct: <task>\nQuery:`, as Qwen3 expects. Stored chunks get no prefix.
+- Don't add `langchain-qdrant`: it holds `qdrant-client` below 1.16, which can't create the BM25 index.
 
 ## Frontend
 

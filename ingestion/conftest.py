@@ -5,8 +5,10 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.db import models
 from django_factories import Factory
+from qdrant_client import QdrantClient
 
 from ingestion.models import Document
+from ingestion.vectors import VECTOR_SIZE, create_collection
 
 
 @pytest.fixture(autouse=True)
@@ -27,6 +29,24 @@ def queued_jobs(monkeypatch):
 
     monkeypatch.setattr('ingestion.jobs.run_deployment', run_deployment)
     return jobs
+
+
+@pytest.fixture(autouse=True)
+def qdrant(monkeypatch):
+    """Store chunks in memory instead of the real Qdrant."""
+    client = QdrantClient(":memory:")
+    monkeypatch.setattr("ingestion.vectors.get_client", lambda: client)
+    create_collection()
+    return client
+
+
+@pytest.fixture(autouse=True)
+def fake_embeddings(monkeypatch):
+    """Keep every test off the Ollama server."""
+    monkeypatch.setattr(
+        "ingestion.services.OllamaEmbeddings.embed_documents",
+        lambda self, texts: [[1.0] * VECTOR_SIZE for _ in texts],
+    )
 
 
 @pytest.fixture
