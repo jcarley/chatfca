@@ -10,6 +10,47 @@ services:
     volumes:
       # Postgres 18+ images keep data in a versioned subfolder, so mount the parent, not .../data
       - db_data:/var/lib/postgresql
+    healthcheck:
+      # -h: the image's temporary first-run server only listens on the socket
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Creates Prefect's database if it is missing, then exits
+  prefect-db:
+    image: postgres:19.0-trixie
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:?set in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      PGDATABASE: ${POSTGRES_DB:?set in .env}
+    command:
+      - sh
+      - -c
+      - psql -Atc "SELECT 1 FROM pg_database WHERE datname = 'prefect'" | grep -q 1 || createdb prefect
+
+  prefect:
+    image: prefecthq/prefect:3.9.9-python3.15
+    depends_on:
+      prefect-db:
+        condition: service_completed_successfully
+    command: prefect server start --host 0.0.0.0
+    environment:
+      PREFECT_SERVER_DATABASE_DRIVER: postgresql+asyncpg
+      PREFECT_SERVER_DATABASE_HOST: db
+      PREFECT_SERVER_DATABASE_PORT: 5432
+      PREFECT_SERVER_DATABASE_NAME: prefect
+      PREFECT_SERVER_DATABASE_USER: ${POSTGRES_USER:?set in .env}
+      PREFECT_SERVER_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      PREFECT_SERVER_UI_API_URL: http://127.0.0.1:4200/api
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    ports:
+      # No login is set, so keep this bound to loopback
+      - "127.0.0.1:4200:4200"
 
   qdrant:
     image: qdrant/qdrant:v1.21.0

@@ -1,8 +1,16 @@
+import io
+import uuid
+
+import docx
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from pdf_oxide import Pdf
+from prefect.logging import disable_run_logger
 
+from ingestion.flows import process_document
 from ingestion.models import Document
+from ingestion.services import load_document
 
 pytestmark = pytest.mark.django_db
 
@@ -131,3 +139,150 @@ def test_file_is_kept_until_the_delete_commits(
         assert len(saved_files(upload_storage)) == 1
 
     assert saved_files(upload_storage) == []
+
+
+def test_upload_queues_the_document(upload, queued_jobs):
+    upload("manual.pdf")
+
+    assert queued_jobs == [str(Document.objects.get().pk)]
+
+
+def test_rejected_and_duplicate_files_are_not_queued(
+    upload, document_factory, queued_jobs
+):
+    document_factory()
+
+    upload("notes.txt")
+    upload("renamed.pdf", b"existing document")
+
+    assert queued_jobs == []
+
+
+@pytest.fixture
+def prefect_down(monkeypatch):
+    def fail(*args, **kwargs):
+        raise ConnectionError("Prefect is down")
+
+    monkeypatch.setattr("ingestion.jobs.run_deployment", fail)
+
+
+def test_upload_succeeds_when_prefect_is_down(upload, prefect_down):
+    response = upload("manual.pdf")
+
+    assert response.status_code == 201
+    assert Document.objects.get().status == Document.Status.PENDING
+
+
+def process(document):
+    with disable_run_logger():
+        process_document.fn(document.pk)
+    document.refresh_from_db()
+
+
+def docx_bytes():
+    file = docx.Document()
+    file.add_paragraph("Before the table")
+    row = file.add_table(rows=1, cols=2).rows[0]
+    row.cells[0].text = "BL-064"
+    row.cells[1].text = "Lending limits"
+    file.add_paragraph("After the table")
+    buffer = io.BytesIO()
+    file.save(buffer)
+    return buffer.getvalue()
+
+
+def pdf_bytes(text):
+    return Pdf.from_text(text).to_bytes()
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "expected"),
+    [
+        ("manual.PDF", pdf_bytes("See § 614.4245"), "See § 614.4245"),
+        (
+            "manual.docx",
+            docx_bytes(),
+            "Before the table\nBL-064 | Lending limits\nAfter the table",
+        ),
+        ("manual.md", "# See § 614.4245".encode(), "# See § 614.4245"),
+    ],
+)
+def test_document_is_processed(upload, name, content, expected):
+    upload(name, content)
+    document = Document.objects.get()
+
+    process(document)
+
+    assert (document.status, document.error) == (Document.Status.DONE, "")
+    [text] = load_document(document)
+    assert text.page_content.strip() == expected
+    assert text.metadata["document_id"] == str(document.pk)
+    assert text.metadata["source"] == name
+    assert text.metadata.get("page") == (1 if name == "manual.PDF" else None)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "error"),
+    [
+        ("corrupt.pdf", b"not a pdf", ""),
+        ("corrupt.docx", b"not a docx", ""),
+        ("blank.md", b" \n", "No text found"),
+    ],
+)
+def test_unreadable_document_is_marked_failed(upload, name, content, error):
+    upload(name, content)
+    document = Document.objects.get()
+
+    with pytest.raises(Exception):  # noqa: B017
+        process(document)
+
+    document.refresh_from_db()
+    assert document.status == Document.Status.FAILED
+    assert document.error
+    assert error in document.error
+
+
+def test_deleted_document_is_skipped():
+    with disable_run_logger():
+        process_document.fn(uuid.uuid7())
+
+    assert not Document.objects.exists()
+
+
+def process_again(admin_client, document):
+    return admin_client.post(
+        reverse("admin:ingestion_document_changelist"),
+        {"action": "process_again", "_selected_action": [document.pk]},
+        follow=True,
+    )
+
+
+def test_admin_process_again_requeues(admin_client, document_factory, queued_jobs):
+    document = document_factory()
+    document.set_status(Document.Status.FAILED, "broken")
+
+    response = process_again(admin_client, document)
+
+    document.refresh_from_db()
+    assert (document.status, document.error) == (Document.Status.PENDING, "")
+    assert queued_jobs == [str(document.pk)]
+    assert "1 document(s) queued." in response.text
+
+
+def test_admin_process_again_reports_prefect_down(
+    admin_client, document_factory, prefect_down
+):
+    response = process_again(admin_client, document_factory())
+
+    assert "could not be queued" in response.text
+
+
+def test_set_status_only_moves_updated_at(document_factory):
+    document = document_factory()
+    created_at, updated_at = document.created_at, document.updated_at
+
+    document.set_status(Document.Status.DONE)
+
+    document.refresh_from_db()
+    assert document.created_at == created_at
+    assert document.updated_at > updated_at

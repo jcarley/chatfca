@@ -17,6 +17,18 @@ def upload_storage(monkeypatch, tmp_path):
     return storage
 
 
+@pytest.fixture(autouse=True)
+def queued_jobs(monkeypatch):
+    """Record jobs instead of sending them to Prefect."""
+    jobs = []
+
+    def run_deployment(name, parameters, timeout):
+        jobs.append(parameters['document_id'])
+
+    monkeypatch.setattr('ingestion.jobs.run_deployment', run_deployment)
+    return jobs
+
+
 @pytest.fixture
 def document_factory(request):
     content = b'existing document'

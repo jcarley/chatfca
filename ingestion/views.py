@@ -6,6 +6,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 
 from .forms import DocumentForm
+from .jobs import queue_document
 
 
 @require_http_methods(["GET", "POST"])
@@ -33,4 +34,5 @@ def upload(request):
         # The file is written before the row, so remove the copy the unique hash rejected.
         document.file.delete(save=False)
         return JsonResponse({"status": "duplicate"})
+    queue_document(document)
     return JsonResponse({"status": "uploaded"}, status=201)

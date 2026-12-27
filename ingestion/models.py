@@ -7,6 +7,12 @@ from django.dispatch import receiver
 
 
 class Document(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        PROCESSING = "processing"
+        DONE = "done"
+        FAILED = "failed"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
     file = models.FileField(
         max_length=255,
@@ -14,10 +20,21 @@ class Document(models.Model):
     )
     original_name = models.CharField(max_length=255)
     sha256 = models.CharField(max_length=64, unique=True)
-    uploaded_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.PENDING
+    )
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return self.original_name
+
+    def set_status(self, status, error=""):
+        self.status = status
+        self.error = error
+        # Without update_fields, this would re-create a document deleted in the meantime.
+        self.save(update_fields=["status", "error", "updated_at"])
 
 
 @receiver(post_delete, sender=Document)

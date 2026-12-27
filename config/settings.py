@@ -20,6 +20,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / '.env')
 
+# Without a URL, Prefect would start a temporary server inside Django.
+os.environ.setdefault('PREFECT_API_URL', 'http://127.0.0.1:4200/api')
+os.environ.setdefault('DO_NOT_TRACK', '1')  # turns off Prefect's usage telemetry
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/

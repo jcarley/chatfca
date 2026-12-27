@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down start stop status migrate run superuser
+.PHONY: help up down start stop status migrate run worker test superuser
 
 help: ## show this help
 	@awk -F ':.*## ' '/^[a-zA-Z0-9_-]+:.*## / {printf "%-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -24,6 +24,9 @@ migrate: ## apply database migrations
 
 run: ## start the dev server on http://127.0.0.1:8000
 	@uv run python manage.py runserver
+
+worker: ## process uploaded documents (run it once before the first upload)
+	@uv run python -m ingestion.flows
 
 test: ## run all tests for the project
 	@uv run pytest

@@ -2,6 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Git
+
+- Before changing any files, create a feature branch from `main` named `feature/<short-description>`. If already on a feature branch for the same work, stay on it.
+- Don't commit. Leave finished changes uncommitted in the working tree; the user reviews and commits them.
+
 ## Use uv for everything
 
 Add packages with `uv add`, never `pip install`, and don't edit the dependencies in `pyproject.toml` or `uv.lock` by hand. Run every Django command through `uv run`; don't activate `.venv` or call `python` directly.
@@ -24,13 +29,13 @@ No linter or formatter is configured.
 ## Tests
 
 - Write pytest functions, not Django `TestCase` classes. Tests that use the database need the `db` service running.
-- `ingestion/conftest.py` sends every `FileField` to a temporary folder (via `pytest-django-filefield`) and defines model factories (via `pytest-django-factories`). That storage fixture only covers `ingestion/`; move it to a root `conftest.py` when another app stores files.
+- `ingestion/conftest.py` sends every `FileField` to a temporary folder (via `pytest-django-filefield`) and defines model factories (via `pytest-django-factories`). It also records queued jobs instead of sending them to Prefect. That storage fixture only covers `ingestion/`; move it to a root `conftest.py` when another app stores files.
 
 ## Database
 
 ```sh
-make up                                  # start Postgres 19 on 127.0.0.1:5432 and Qdrant on 127.0.0.1:6333 (also: start, stop, status)
-make down                                # DELETES the Postgres and Qdrant volumes; use `make stop` to keep data
+make up                                  # start Postgres 19 (127.0.0.1:5432), Qdrant (:6333) and Prefect (:4200) (also: start, stop, status)
+make down                                # DELETES the Postgres (including Prefect's queue and history) and Qdrant volumes; use `make stop` to keep data
 docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 ```
 
@@ -40,6 +45,22 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 - `make superuser` creates the admin user from `DJANGO_SUPERUSER_USERNAME` and `DJANGO_SUPERUSER_PASSWORD` in `.env`. It only creates: later edits to `.env` don't change an existing user (use `manage.py changepassword`). Run it again after `make down` and `make migrate`.
 - Give every model a UUIDv7 primary key: `id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)`.
 - Uploaded documents are saved to `ingestion/uploads/` (`MEDIA_ROOT`, gitignored) and recorded in `ingestion.Document`. `make down` deletes the rows but not the files, so empty that folder too, or re-uploading leaves second copies there.
+
+## Document processing
+
+Each upload queues its own Prefect flow run, which extracts and splits the text in the worker. The chunks aren't stored yet.
+
+```sh
+make worker                              # process queued documents; runs show at http://127.0.0.1:4200
+```
+
+- Run `make worker` once before the first upload (and after `make down`): it registers the `process-document/default` deployment that uploads are sent to.
+- `Document.status` and `Document.error` hold the result. Change them with `set_status()`, not `QuerySet.update()`, which skips `updated_at`.
+- If Prefect can't be reached, the upload still succeeds and the document stays pending. Requeue it, or one that failed or got stuck in processing, with "Process again" in the admin.
+- `ingestion/flows.py` runs `django.setup()` and is only for the worker and tests. Queue work from Django through `ingestion/jobs.py`.
+- Prefect keeps its data in a separate `prefect` database on the same Postgres server. It has no login, so keep it bound to loopback.
+- When upgrading Prefect, update the package and the image tag in `compose.yaml` together.
+- Read PDFs with `pdf_oxide`, not PyMuPDF, which isn't thread-safe and is AGPL-licensed. Use `extract_text`; `extract_text_auto` can hang on long documents.
 
 ## Vector store
 
