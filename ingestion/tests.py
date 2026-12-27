@@ -21,7 +21,7 @@ pytestmark = pytest.mark.django_db
 def upload(client):
     def post(name, content=b"content"):
         return client.post(
-            reverse("ingestion:upload"), {"file": SimpleUploadedFile(name, content)}
+            reverse("ingestion:documents"), {"file": SimpleUploadedFile(name, content)}
         )
 
     return post
@@ -32,10 +32,47 @@ def saved_files(storage):
 
 
 def test_page_loads(client):
-    response = client.get(reverse("ingestion:upload"))
+    response = client.get(reverse("ingestion:documents"))
 
     assert response.status_code == 200
-    assert "Upload documents" in response.text
+    assert "No documents yet." in response.text
+
+
+def test_page_lists_documents_newest_first(client, document_factory):
+    document_factory(original_name="older.pdf", sha256="1").set_status(
+        Document.Status.FAILED, "No text found."
+    )
+    document_factory(original_name="newer.pdf", sha256="2")
+
+    text = client.get(reverse("ingestion:documents")).text
+
+    assert text.index("newer.pdf") < text.index("older.pdf")
+    assert "Pending" in text
+    assert "No text found." in text
+
+
+def test_delete_removes_the_document_and_its_file(
+    client, upload_storage, document_factory, django_capture_on_commit_callbacks
+):
+    document = document_factory()
+    url = reverse("ingestion:delete_document", args=[document.pk])
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client.post(url)
+
+    assert response.url == reverse("ingestion:documents")
+    assert not Document.objects.exists()
+    assert saved_files(upload_storage) == []
+    assert client.post(url).status_code == 302  # already deleted
+
+
+def test_delete_requires_post(client, document_factory):
+    document = document_factory()
+
+    response = client.get(reverse("ingestion:delete_document", args=[document.pk]))
+
+    assert response.status_code == 405
+    assert Document.objects.exists()
 
 
 @pytest.mark.parametrize(
@@ -69,7 +106,7 @@ def test_invalid_file_is_rejected(upload, upload_storage, name, content):
 
 @pytest.mark.only
 def test_missing_file_is_rejected(client):
-    response = client.post(reverse("ingestion:upload"))
+    response = client.post(reverse("ingestion:documents"))
 
     assert response.status_code == 400
     assert response.json()["status"] == "error"

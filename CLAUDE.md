@@ -83,12 +83,12 @@ Use Qdrant to store and search the extracted text, not Elasticsearch: self-manag
 - Pages are Django templates that extend `templates/base.html`, which loads Bootstrap from the jsDelivr CDN. Style with Bootstrap classes; don't add Tailwind, React or a CSS build step.
 - `<main>` is a centered container by default. A page that needs another layout overrides the `main_class` block, as the chat page does.
 - When upgrading Bootstrap, update the version and the `integrity` hash in both the CSS and JS tags, or browsers will block the files.
-- The upload page loads axios from jsDelivr. Update its version and `integrity` hash together too.
+- The documents page loads axios from jsDelivr. Update its version and `integrity` hash together too.
 
 ## Structure
 
 - `config/` is the Django project package (settings, root URLs, WSGI/ASGI), not an app. Feature code goes in separate apps at the repository root, next to `manage.py`.
 - `home/` is the app for public pages, starting with the home page at `/`. Everything is public for now; when login is added, only this app's pages stay public.
 - `chat/` is the app for the chat page at `/chat/`. It is only the interface so far: nothing is sent or saved.
-- `ingestion/` is the app for getting documents in. Its upload page is at `/ingestion/upload/`.
+- `ingestion/` is the app for getting documents in. Its page at `/ingestion/documents/` lists, uploads and deletes documents.
 - `.python-version` pins the standard (GIL) build of Python 3.15 because `psycopg[binary]` has no free-threaded wheels.

@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
 
-{% block title %}Upload documents | ChatFCA{% endblock %}
+{% block title %}Documents | ChatFCA{% endblock %}
 
 {% block content %}
-<h1 class="h3 mb-4">Upload documents</h1>
+<h1 class="h3 mb-4">Documents</h1>
 
 <form id="upload-form" class="mb-4">
   {% csrf_token %}
-  <label for="files" class="form-label">Documents</label>
+  <label for="files" class="form-label">Upload documents</label>
   <div class="input-group">
     <input type="file" id="files" class="form-control" accept=".docx,.pdf,.md" aria-describedby="files-help" multiple required>
     <button type="submit" id="upload-button" class="btn btn-primary">Upload</button>
@@ -16,7 +16,50 @@
 </form>
 
 <p id="summary" role="status"></p>
-<ul id="results" class="list-group"></ul>
+<ul id="results" class="list-group mb-4"></ul>
+
+<section id="document-list" aria-labelledby="list-heading">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h2 id="list-heading" class="h5 mb-0">Uploaded documents</h2>
+    <a href="{% url 'ingestion:documents' %}" class="btn btn-outline-secondary btn-sm">Refresh</a>
+  </div>
+  {% if documents %}
+  <table class="table align-middle">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Status</th>
+        <th scope="col" class="d-none d-md-table-cell">Uploaded</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for document in documents %}
+      <tr>
+        <td class="text-break">
+          {{ document.original_name }}
+          {% if document.error %}<div class="small text-danger-emphasis">{{ document.error }}</div>{% endif %}
+        </td>
+        <td>
+          {% if document.status == 'done' %}<span class="badge text-bg-success">Ready</span>
+          {% elif document.status == 'failed' %}<span class="badge text-bg-danger">Failed</span>
+          {% else %}<span class="badge text-bg-secondary">{{ document.get_status_display }}</span>{% endif %}
+        </td>
+        <td class="d-none d-md-table-cell text-nowrap">{{ document.created_at|date:"M j, Y, H:i e" }}</td>
+        <td class="text-end">
+          <form method="post" action="{% url 'ingestion:delete_document' document.pk %}" data-delete="{{ document.original_name }}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-danger btn-sm" aria-label="Delete {{ document.original_name }}">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-body-secondary">No documents yet.</p>
+  {% endif %}
+</section>
 
 <template id="result-template">
   <li class="list-group-item">
@@ -85,6 +128,18 @@
     }
   }
 
+  async function refreshList() {
+    const { data } = await axios.get(window.location.pathname);
+    const page = new DOMParser().parseFromString(data, 'text/html');
+    document.getElementById('document-list').replaceWith(page.getElementById('document-list'));
+  }
+
+  // On document, so it also covers rows added by refreshList().
+  document.addEventListener('submit', (event) => {
+    const name = event.target.dataset.delete;
+    if (name && !window.confirm(`Delete ${name}? This can't be undone.`)) event.preventDefault();
+  });
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const uploads = Array.from(input.files, (file) => ({ file, row: null }));
@@ -99,6 +154,7 @@
     summary.textContent = `${counts.uploaded} uploaded, ${counts.duplicate} skipped, ${counts.error} failed`;
     form.reset();
     input.disabled = button.disabled = false;
+    if (counts.uploaded) await refreshList();
   });
 </script>
 {% endblock %}

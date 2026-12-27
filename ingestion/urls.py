@@ -5,5 +5,6 @@ from . import views
 app_name = 'ingestion'
 
 urlpatterns = [
-    path('upload/', views.upload, name='upload'),
+    path('documents/', views.documents, name='documents'),
+    path('documents/<uuid:pk>/delete/', views.delete_document, name='delete_document'),
 ]
