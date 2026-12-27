@@ -24,6 +24,8 @@ class Document(models.Model):
         max_length=10, choices=Status.choices, default=Status.PENDING
     )
     error = models.TextField(blank=True)
+    # The extracted text. In PDFs only, "\f" separates the pages.
+    content = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

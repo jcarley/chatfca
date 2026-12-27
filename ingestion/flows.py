@@ -25,7 +25,12 @@ def process_document(document_id: UUID):
 
     document.set_status(Document.Status.PROCESSING)
     try:
-        chunks = split_docs(load_document(document))
+        docs = load_document(document)
+        # Postgres text can't hold NUL characters, which some files contain.
+        document.content = "\f".join(doc.page_content for doc in docs).replace("\x00", "")
+        # As in set_status(), update_fields keeps a deleted document from being re-created.
+        document.save(update_fields=["content", "updated_at"])
+        chunks = split_docs(docs)
         # The chunks aren't stored yet, so only their count is recorded.
         logger.info("Split %s into %d chunks", document.original_name, len(chunks))
     except Exception as error:

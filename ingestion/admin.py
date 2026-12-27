@@ -18,8 +18,13 @@ class DocumentAdmin(admin.ModelAdmin):
         'error',
         'created_at',
         'updated_at',
+        'content',
     ]
     actions = ['process_again']
+
+    def get_queryset(self, request):
+        # Don't load every document's full text for the list page.
+        return super().get_queryset(request).defer('content')
 
     def has_add_permission(self, request):
         return False

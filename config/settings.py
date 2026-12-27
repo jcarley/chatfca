@@ -135,7 +135,7 @@ STATIC_URL = 'static/'
 
 # Uploaded documents. MEDIA_URL is left unset so they aren't served.
 
-MEDIA_ROOT = BASE_DIR / 'ingestion' / 'uploads'
+MEDIA_ROOT = BASE_DIR / 'uploads'
 
 
 # Email

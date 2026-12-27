@@ -97,7 +97,7 @@ def test_same_name_with_new_content_keeps_both(
 
 
 def test_admin_shows_documents_but_cannot_add(admin_client, document_factory):
-    document = document_factory()
+    document = document_factory(content="See § 614.4245")
 
     listing = admin_client.get(reverse("admin:ingestion_document_changelist"))
     detail = admin_client.get(
@@ -107,6 +107,7 @@ def test_admin_shows_documents_but_cannot_add(admin_client, document_factory):
 
     assert "existing.pdf" in listing.text
     assert detail.status_code == 200
+    assert "See § 614.4245" in detail.text
     assert add.status_code == 403
 
 
@@ -214,6 +215,7 @@ def test_document_is_processed(upload, name, content, expected):
     process(document)
 
     assert (document.status, document.error) == (Document.Status.DONE, "")
+    assert document.content.strip() == expected
     [text] = load_document(document)
     assert text.page_content.strip() == expected
     assert text.metadata["document_id"] == str(document.pk)
@@ -240,6 +242,31 @@ def test_unreadable_document_is_marked_failed(upload, name, content, error):
     assert document.status == Document.Status.FAILED
     assert document.error
     assert error in document.error
+    assert document.content == ""
+
+
+def test_pdf_pages_are_separated_by_form_feeds(upload):
+    lines = [f"Line {number}." for number in range(200)]
+    upload("manual.pdf", pdf_bytes("\n\n".join(lines)))
+    document = Document.objects.get()
+
+    process(document)
+
+    pages = document.content.split("\f")
+    assert len(pages) > 1
+    assert pages == [page.page_content for page in load_document(document)]
+    assert "Line 0." in pages[0]
+    assert "Line 199." in pages[-1]
+
+
+def test_nul_characters_are_removed(upload):
+    upload("manual.md", b"BL-\x00064")
+    document = Document.objects.get()
+
+    process(document)
+
+    assert document.status == Document.Status.DONE
+    assert document.content == "BL-064"
 
 
 def test_deleted_document_is_skipped():

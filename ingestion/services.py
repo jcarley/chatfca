@@ -13,7 +13,11 @@ def load_document(document):
     if path.lower().endswith(".pdf"):
         with PdfDocument(path) as pdf:
             docs = [
-                TextDocument(pdf.extract_text(page), metadata={**metadata, "page": page + 1})
+                TextDocument(
+                    # "\f" separates pages in Document.content, so keep it out of the text.
+                    pdf.extract_text(page).replace("\f", "\n"),
+                    metadata={**metadata, "page": page + 1},
+                )
                 for page in range(pdf.page_count)
             ]
     elif path.lower().endswith(".docx"):

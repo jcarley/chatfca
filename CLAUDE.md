@@ -44,11 +44,11 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 
 - `make superuser` creates the admin user from `DJANGO_SUPERUSER_USERNAME` and `DJANGO_SUPERUSER_PASSWORD` in `.env`. It only creates: later edits to `.env` don't change an existing user (use `manage.py changepassword`). Run it again after `make down` and `make migrate`.
 - Give every model a UUIDv7 primary key: `id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)`.
-- Uploaded documents are saved to `ingestion/uploads/` (`MEDIA_ROOT`, gitignored) and recorded in `ingestion.Document`. `make down` deletes the rows but not the files, so empty that folder too, or re-uploading leaves second copies there.
+- Uploaded documents are saved to `uploads/` (`MEDIA_ROOT`, gitignored) and recorded in `ingestion.Document`. `make down` deletes the rows but not the files, so empty that folder too, or re-uploading leaves second copies there.
 
 ## Document processing
 
-Each upload queues its own Prefect flow run, which extracts and splits the text in the worker. The chunks aren't stored yet.
+Each upload queues its own Prefect flow run, which extracts the text in the worker, saves it in `Document.content` and splits it. The chunks aren't stored yet.
 
 ```sh
 make worker                              # process queued documents; runs show at http://127.0.0.1:4200
@@ -56,6 +56,7 @@ make worker                              # process queued documents; runs show a
 
 - Run `make worker` once before the first upload (and after `make down`): it registers the `process-document/default` deployment that uploads are sent to.
 - `Document.status` and `Document.error` hold the result. Change them with `set_status()`, not `QuerySet.update()`, which skips `updated_at`.
+- In `Document.content`, `\f` separates the pages of a PDF, so page numbers can be recovered from it. Other formats have no pages: don't split their text on `\f`.
 - If Prefect can't be reached, the upload still succeeds and the document stays pending. Requeue it, or one that failed or got stuck in processing, with "Process again" in the admin.
 - `ingestion/flows.py` runs `django.setup()` and is only for the worker and tests. Queue work from Django through `ingestion/jobs.py`.
 - Prefect keeps its data in a separate `prefect` database on the same Postgres server. It has no login, so keep it bound to loopback.

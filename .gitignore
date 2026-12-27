@@ -14,4 +14,4 @@ wheels/
 .env
 
 # Uploaded documents
-ingestion/uploads/
+/uploads/
