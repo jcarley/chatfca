@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import docx
 import pytest
 from django.conf import settings
+from django.contrib.auth.models import Group
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from langchain_core.documents import Document as TextDocument
@@ -45,6 +46,37 @@ def test_page_loads(client):
     assert "No documents yet." in response.text
 
 
+def test_signed_out_requests_go_to_sign_in(client, upload, document_factory):
+    document = document_factory()
+    client.logout()
+    login = reverse("accounts:login")
+    page = reverse("ingestion:documents")
+    delete = reverse("ingestion:delete_document", args=[document.pk])
+
+    assert client.get(page).url == f"{login}?next={page}"
+    assert upload("manual.pdf").url == f"{login}?next={page}"
+    assert client.post(delete).url == f"{login}?next={delete}"
+    assert Document.objects.get() == document
+
+
+def test_page_needs_the_document_managers_group(
+    client, upload, document_factory, django_user_model
+):
+    document = document_factory()
+    user = django_user_model.objects.create_user("user@example.com")
+    client.force_login(user)
+    page = reverse("ingestion:documents")
+    delete = reverse("ingestion:delete_document", args=[document.pk])
+
+    assert client.get(page).status_code == 403
+    assert upload("manual.pdf").status_code == 403
+    assert client.post(delete).status_code == 403
+    assert Document.objects.get() == document
+
+    user.groups.add(Group.objects.get(name="Document managers"))
+    assert client.get(page).status_code == 200
+
+
 def test_page_lists_documents_newest_first(client, document_factory):
     document_factory(original_name="older.pdf", sha256="1").set_status(
         Document.Status.FAILED, "No text found."
@@ -73,13 +105,13 @@ def test_delete_removes_the_document_and_its_file(
     assert client.post(url).status_code == 302  # already deleted
 
 
-def test_delete_requires_post(client, document_factory):
+def test_opening_the_delete_address_only_shows_the_list(client, document_factory):
     document = document_factory()
 
     response = client.get(reverse("ingestion:delete_document", args=[document.pk]))
 
-    assert response.status_code == 405
-    assert Document.objects.exists()
+    assert response.url == reverse("ingestion:documents")
+    assert Document.objects.get() == document
 
 
 @pytest.mark.parametrize(

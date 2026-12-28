@@ -1,15 +1,21 @@
 import hashlib
 
+from django.contrib.auth.decorators import permission_required
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_http_methods
 
 from .forms import DocumentForm
 from .jobs import queue_document
 from .models import Document
 
+can_manage_documents = permission_required(
+    "ingestion.manage_documents", raise_exception=True
+)
 
+
+@can_manage_documents
 @require_http_methods(["GET", "POST"])
 def documents(request):
     """List the documents, or save one uploaded file."""
@@ -42,8 +48,11 @@ def documents(request):
     return JsonResponse({"status": "uploaded"}, status=201)
 
 
-@require_POST
+@can_manage_documents
+@require_http_methods(["GET", "POST"])
 def delete_document(request, pk):
-    # No 404 if it is already gone, for example when deleted in another tab.
-    Document.objects.filter(pk=pk).delete()
+    # Signing in again after a session ends comes back here with a GET: just show the list.
+    if request.method == "POST":
+        # No 404 if it is already gone, for example when deleted in another tab.
+        Document.objects.filter(pk=pk).delete()
     return redirect("ingestion:documents")

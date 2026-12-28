@@ -69,8 +69,19 @@ def searches(monkeypatch):
 
 
 @pytest.fixture
-def chat():
-    chat = Chat.objects.create(title="Appeals")
+def user(django_user_model):
+    return django_user_model.objects.create_user("user@example.com")
+
+
+@pytest.fixture
+def client(client, user):
+    client.force_login(user)
+    return client
+
+
+@pytest.fixture
+def chat(user):
+    chat = user.chats.create(title="Appeals")
     chat.messages.create(role="user", content="How do I appeal?", complete=True)
     chat.messages.create(role="assistant", content="In writing [1, 2].", complete=True)
     return chat
@@ -256,7 +267,7 @@ def test_messages_cannot_break_out_of_the_page(client, chat):
 
 
 def test_latest_chat_is_listed_first(client, chat):
-    Chat.objects.create(title="Newer chat")
+    chat.user.chats.create(title="Newer chat")
     events(send(client, "One more thing", chat))
 
     text = client.get(reverse("chat:index")).text
@@ -291,6 +302,44 @@ def test_unknown_chat_is_not_found(client):
 
     assert client.get(url).status_code == 404
     assert client.post(url, {"message": "Hello"}).status_code == 404
+
+
+def test_signed_out_requests_go_to_sign_in(client, chat):
+    client.logout()
+    login = reverse("accounts:login")
+
+    for url in [reverse("chat:index"), chat.get_absolute_url()]:
+        assert client.get(url).url == f"{login}?next={url}"
+        assert client.post(url, {"message": "Hello"}).url == f"{login}?next={url}"
+    for name in ["chat:rename", "chat:delete"]:
+        url = reverse(name, args=[chat.pk])
+        assert client.post(url, {"title": "Changed"}).url == f"{login}?next={url}"
+
+    chat.refresh_from_db()
+    assert chat.title == "Appeals"
+    assert chat.messages.count() == 2
+
+
+@pytest.mark.parametrize("is_superuser", [False, True])
+def test_chats_are_private_to_their_owner(
+    client, chat, django_user_model, is_superuser
+):
+    client.force_login(
+        django_user_model.objects.create_user(
+            "other@example.com", is_superuser=is_superuser
+        )
+    )
+
+    assert "Appeals" not in client.get(reverse("chat:index")).text
+    assert client.get(chat.get_absolute_url()).status_code == 404
+    assert send(client, "Hello", chat).status_code == 404
+    rename = reverse("chat:rename", args=[chat.pk])
+    assert client.post(rename, {"title": "Changed"}).status_code == 404
+    client.post(reverse("chat:delete", args=[chat.pk]))
+
+    chat.refresh_from_db()
+    assert chat.title == "Appeals"
+    assert chat.messages.count() == 2
 
 
 def test_navbar_marks_chat_on_every_chat_page(client, chat):

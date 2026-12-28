@@ -5,14 +5,14 @@ from django.utils.text import Truncator
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import MessageForm, RenameForm
-from .models import Chat, Message
+from .models import Message
 from .services import stream_answer
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def index(request, pk=None):
     """Show a chat (a new one without pk), or answer a message sent to it."""
-    chat = get_object_or_404(Chat, pk=pk) if pk else None
+    chat = get_object_or_404(request.user.chats, pk=pk) if pk else None
     if request.method == "POST":
         return _answer(request, chat)
 
@@ -22,7 +22,7 @@ def index(request, pk=None):
         "chat/index.html",
         {
             "chat": chat,
-            "chats": Chat.objects.all(),
+            "chats": request.user.chats.all(),
             "chat_messages": list(chat.messages.values(*fields)) if chat else [],
         },
     )
@@ -38,7 +38,7 @@ def _answer(request, chat):
     with transaction.atomic():
         if chat is None:
             title = Truncator(" ".join(content.split())).chars(80)
-            chat = Chat.objects.create(title=title)
+            chat = request.user.chats.create(title=title)
         else:
             chat.save(update_fields=["updated_at"])  # moves it to the top of the list
         question = chat.messages.create(
@@ -54,7 +54,7 @@ def _answer(request, chat):
 
 @require_POST
 def rename(request, pk):
-    chat = get_object_or_404(Chat, pk=pk)
+    chat = get_object_or_404(request.user.chats, pk=pk)
     form = RenameForm(request.POST, instance=chat)
     if not form.is_valid():
         return HttpResponseBadRequest(" ".join(form.errors["title"]))
@@ -66,5 +66,5 @@ def rename(request, pk):
 @require_POST
 def delete(request, pk):
     # No 404 if it is already gone, for example when deleted in another tab.
-    Chat.objects.filter(pk=pk).delete()
+    request.user.chats.filter(pk=pk).delete()
     return redirect("chat:index")

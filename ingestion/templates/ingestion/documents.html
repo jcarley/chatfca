@@ -102,6 +102,18 @@
     row.querySelector('.progress-bar').classList.add(`bg-${color}`);
   }
 
+  // 403: signing in again made this page's CSRF token stale, or access was removed.
+  function serverError(status) {
+    return status === 403 ? 'This page is out of date. Reload it and try again.' : `Server error (${status})`;
+  }
+
+  // A signed-out request is redirected to the sign-in page, which looks like a success.
+  function checkSignedIn(url) {
+    if (new URL(url).pathname === "{% url 'accounts:login' %}") {
+      throw new Error('You have been signed out. Reload the page to sign in.');
+    }
+  }
+
   async function send(file, row) {
     const data = new FormData(form); // carries the CSRF token
     data.append('file', file);
@@ -112,6 +124,7 @@
           if (total) setProgress(row, Math.round((loaded / total) * 100));
         },
       });
+      checkSignedIn(response.request.responseURL);
       setProgress(row, 100);
       if (response.data.status === 'duplicate') {
         setStatus(row, 'Already uploaded', 'warning');
@@ -121,15 +134,18 @@
       return response.data.status;
     } catch (error) {
       const message = error.response
-        ? error.response.data?.error ?? `Server error (${error.response.status})`
-        : 'Could not reach the server, or the file could not be read';
+        ? error.response.data?.error ?? serverError(error.response.status)
+        : error.request || error.code
+          ? 'Could not reach the server, or the file could not be read'
+          : error.message;
       setStatus(row, message, 'danger');
       return 'error';
     }
   }
 
   async function refreshList() {
-    const { data } = await axios.get(window.location.pathname);
+    const { data, request } = await axios.get(window.location.pathname);
+    checkSignedIn(request.responseURL);
     const page = new DOMParser().parseFromString(data, 'text/html');
     document.getElementById('document-list').replaceWith(page.getElementById('document-list'));
   }

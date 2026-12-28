@@ -32,6 +32,9 @@ class Document(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        permissions = [("manage_documents", "Can view, upload and delete documents")]
+
     def __str__(self):
         return self.original_name
 

@@ -15,3 +15,6 @@ wheels/
 
 # Uploaded documents
 /uploads/
+
+# Mac files
+.DS_Store

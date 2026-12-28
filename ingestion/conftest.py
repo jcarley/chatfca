@@ -2,6 +2,7 @@ import hashlib
 
 import pytest
 from django.conf import settings
+from django.contrib.auth.models import Permission
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.db import models
@@ -48,6 +49,15 @@ def fake_embeddings(monkeypatch):
         "ingestion.services.OllamaEmbeddings.embed_documents",
         lambda self, texts: [[1.0] * settings.VECTOR_SIZE for _ in texts],
     )
+
+
+@pytest.fixture
+def client(client, django_user_model):
+    """Signed in as a user who can manage documents."""
+    user = django_user_model.objects.create_user("manager@example.com")
+    user.user_permissions.add(Permission.objects.get(codename="manage_documents"))
+    client.force_login(user)
+    return client
 
 
 @pytest.fixture

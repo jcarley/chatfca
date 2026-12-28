@@ -200,8 +200,21 @@
     history.replaceState(null, '', url); // later messages post to this address
   }
 
+  // 403: signing in again made this page's CSRF token stale, or access was removed.
+  function serverError(status) {
+    return status === 403 ? 'This page is out of date. Reload it and try again.' : `Server error (${status})`;
+  }
+
+  // A signed-out request is redirected to the sign-in page, which looks like a success.
+  function checkSignedIn(url) {
+    if (new URL(url).pathname === "{% url 'accounts:login' %}") {
+      throw new Error('You have been signed out. Reload the page to sign in.');
+    }
+  }
+
   async function refreshList() {
     const response = await fetch(window.location.pathname);
+    checkSignedIn(response.url);
     if (!response.ok) return;
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
     document.getElementById('chat-list').replaceWith(page.getElementById('chat-list'));
@@ -231,9 +244,10 @@
 
     try {
       const response = await fetch(window.location.pathname, { method: 'POST', body: data, signal: request.signal });
+      checkSignedIn(response.url);
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.error ?? `Server error (${response.status})`);
+        throw new Error(body.error ?? serverError(response.status));
       }
       for await (const event of readEvents(response)) {
         if (event.type === 'start') {
@@ -316,7 +330,8 @@
   async function changeChat(chatForm, title) {
     const path = new URL(chatForm.action).pathname;
     const response = await fetch(chatForm.action, { method: 'POST', body: new FormData(chatForm) });
-    if (!response.ok) throw new Error(`Server error (${response.status})`);
+    checkSignedIn(response.url);
+    if (!response.ok) throw new Error(serverError(response.status));
     if (path === `${window.location.pathname}delete/`) {
       window.location.assign("{% url 'chat:index' %}");
       return;
@@ -343,8 +358,8 @@
     }
     try {
       await changeChat(chatForm, title);
-    } catch {
-      window.alert('That did not work. Reload the page and try again.');
+    } catch (error) {
+      window.alert(`That did not work. ${error.message}`);
     }
   });
 

@@ -32,4 +32,4 @@ test: ## run all tests for the project
 	@uv run pytest
 
 superuser: ## create the admin user from DJANGO_SUPERUSER_* in .env
-	@uv run python manage.py createsuperuser --noinput --email ""
+	@uv run python manage.py createsuperuser --noinput

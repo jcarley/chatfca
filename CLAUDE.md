@@ -42,9 +42,19 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 - Compose needs a `.env` file (gitignored) with `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`. They only apply when the data volume is first created; later edits don't change an existing database.
 - `config/settings.py` loads the same `.env`, which must also define `SECRET_KEY` (single-quote it, since it can contain `$` or `#`), and connects to this database, so the `db` service must be running for migrations and any test that uses the database.
 
-- `make superuser` creates the admin user from `DJANGO_SUPERUSER_USERNAME` and `DJANGO_SUPERUSER_PASSWORD` in `.env`. It only creates: later edits to `.env` don't change an existing user (use `manage.py changepassword`). Run it again after `make down` and `make migrate`.
+- `make superuser` creates the admin user from `DJANGO_SUPERUSER_EMAIL` and `DJANGO_SUPERUSER_PASSWORD` in `.env`. It only creates: later edits to `.env` don't change an existing user (use `manage.py changepassword <email>`). Run it again after `make down` and `make migrate`.
 - Give every model a UUIDv7 primary key: `id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)`.
 - Uploaded documents are saved to `uploads/` (`MEDIA_ROOT`, gitignored) and recorded in `ingestion.Document`. `make down` deletes the rows but not the files, so empty that folder too, or re-uploading leaves second copies there.
+
+## Accounts and access
+
+- Users are `accounts.User` and sign in with their email, which is stored in lowercase. There is no `username`. Refer to the model as `settings.AUTH_USER_MODEL` in models and `get_user_model()` elsewhere.
+- Super admins add users and reset forgotten passwords in Django Admin. There is no self-registration or password reset by email.
+- `LoginRequiredMiddleware` makes every view private. Mark a public one with `@login_not_required`.
+- Every active account can chat. Deactivate an account to remove its access; deleting it also deletes its chats.
+- The documents page needs the `ingestion.manage_documents` permission. Grant it by adding the user to the "Document managers" group, which a migration creates. The Documents section in Django Admin uses Django's own staff permissions instead.
+- Get chats through `request.user.chats`, never `Chat.objects`, so nobody can open someone else's.
+- When a session has ended, `fetch` and axios follow the redirect to the sign-in page and see a 200. Check the final URL, as `checkSignedIn()` does on the chat and documents pages.
 
 ## Document processing
 
@@ -98,7 +108,8 @@ Use Qdrant to store and search the extracted text, not Elasticsearch: self-manag
 ## Structure
 
 - `config/` is the Django project package (settings, root URLs, WSGI/ASGI), not an app. Feature code goes in separate apps at the repository root, next to `manage.py`.
-- `home/` is the app for public pages, starting with the home page at `/`. Everything is public for now; when login is added, only this app's pages stay public.
-- `chat/` is the app for the chat page at `/chat/`. Chats are saved and, until login is added, visible to everyone.
+- `home/` is the app for public pages, starting with the home page at `/`. Only this app's pages and the sign-in page are public.
+- `chat/` is the app for the chat page at `/chat/`. Each chat is private to the user who started it.
+- `accounts/` is the app for the user model, sign-in and password changes, at `/accounts/`.
 - `ingestion/` is the app for getting documents in. Its page at `/ingestion/documents/` lists, uploads and deletes documents.
 - `.python-version` pins the standard (GIL) build of Python 3.15 because `psycopg[binary]` has no free-threaded wheels.

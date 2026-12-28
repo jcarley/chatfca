@@ -19,12 +19,36 @@
           <li class="nav-item">
             <a class="nav-link{% if view == 'home:index' %} active" aria-current="page{% endif %}" href="{% url 'home:index' %}">Home</a>
           </li>
+          {% if user.is_authenticated %}
           <li class="nav-item">
             <a class="nav-link{% if request.resolver_match.app_name == 'chat' %} active" aria-current="page{% endif %}" href="{% url 'chat:index' %}">Chat</a>
           </li>
+          {% endif %}
+          {% if perms.ingestion.manage_documents %}
           <li class="nav-item">
             <a class="nav-link{% if view == 'ingestion:documents' %} active" aria-current="page{% endif %}" href="{% url 'ingestion:documents' %}">Documents</a>
           </li>
+          {% endif %}
+        </ul>
+        <ul class="navbar-nav ms-auto">
+          {% if user.is_authenticated %}
+          <li class="nav-item dropdown">
+            <button type="button" class="nav-link dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">{{ user.email }}</button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'accounts:password_change' %}">Change password</a></li>
+              <li>
+                <form method="post" action="{% url 'accounts:logout' %}">
+                  {% csrf_token %}
+                  <button type="submit" class="dropdown-item">Sign out</button>
+                </form>
+              </li>
+            </ul>
+          </li>
+          {% else %}
+          <li class="nav-item">
+            <a class="nav-link{% if view == 'accounts:login' %} active" aria-current="page{% endif %}" href="{% url 'accounts:login' %}">Sign in</a>
+          </li>
+          {% endif %}
         </ul>
         {% endwith %}
       </div>
