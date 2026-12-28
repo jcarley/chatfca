@@ -62,15 +62,25 @@ def split_docs(documents, chunk_size=1500, chunk_overlap=200):
     return docs
 
 
-def embed_chunks(chunks):
-    """Return one vector per chunk, from the Ollama server."""
-    embeddings = OllamaEmbeddings(
+def _embeddings():
+    return OllamaEmbeddings(
         model="qwen3-embedding:8b",
         base_url=settings.OLLAMA_URL,
         # Generous, because several documents can be waiting for the same model.
         client_kwargs={"timeout": 300},
     )
+
+
+def embed_chunks(chunks):
+    """Return one vector per chunk, from the Ollama server."""
+    embeddings = _embeddings()
     vectors = []
     for batch in batched(chunks, 32, strict=False):
         vectors += embeddings.embed_documents([chunk.page_content for chunk in batch])
     return vectors
+
+
+def embed_question(question):
+    """Return the vector to search with. Only questions get this prefix, not chunks."""
+    task = "Given a question, retrieve regulation and guidance passages that answer it"
+    return _embeddings().embed_query(f"Instruct: {task}\nQuery:{question}")

@@ -145,6 +145,10 @@ MEDIA_ROOT = BASE_DIR / 'uploads'
 OLLAMA_URL = os.environ.get('OLLAMA_URL', 'http://127.0.0.1:11434')
 QDRANT_URL = 'http://127.0.0.1:6333'
 
+# The Ollama model that answers questions in the chat.
+
+CHAT_MODEL = os.environ.get('CHAT_MODEL', 'qwen3.8:27b')
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration

@@ -1,0 +1,1 @@
+One known weakness isn't in this change: "Who is eligible to borrow?" still misses the main farmer rule in § 613.3000. The chunk where that rule starts isn't in the top 100 matches by meaning, so fix 1 alone won't solve it.

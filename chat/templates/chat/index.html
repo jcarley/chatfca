@@ -1,30 +1,363 @@
 {% extends 'base.html' %}
 
-{% block title %}Chat | ChatFCA{% endblock %}
+{% block title %}{{ chat.title|default:'Chat' }} | ChatFCA{% endblock %}
 
 {% block main_class %}container-fluid flex-grow-1 d-flex{% endblock %}
 
 {% block content %}
-<div class="row flex-grow-1">
-  <aside class="col-md-3 col-xl-2 d-none d-md-block border-end py-3" aria-label="Past chats">
-    <button type="button" class="btn btn-outline-primary w-100 mb-3" disabled>New chat</button>
-    <p class="text-body-secondary small">No past chats yet</p>
+<div class="row flex-grow-1 w-100">
+  <aside class="col-md-3 col-xl-2 border-end px-0" aria-label="Chats">
+    <div class="offcanvas-md offcanvas-start sticky-md-top" tabindex="-1" id="chat-sidebar" aria-label="Chats">
+      <div class="overflow-auto p-3" style="max-height: calc(100vh - 4rem)">{# leaves room for the navbar #}
+        <div class="d-flex gap-2 mb-3">
+          <a href="{% url 'chat:index' %}" class="btn btn-outline-primary flex-grow-1">New chat</a>
+          <button type="button" class="btn-close d-md-none align-self-center" data-bs-dismiss="offcanvas" data-bs-target="#chat-sidebar" aria-label="Close"></button>
+        </div>
+        <div id="chat-list">
+          {% if chats %}
+          <ul class="nav nav-pills flex-column flex-nowrap">
+            {% for item in chats %}
+            <li class="nav-item d-flex align-items-center">
+              <a class="nav-link flex-grow-1 text-truncate px-2{% if item == chat %} active" aria-current="page{% endif %}" href="{{ item.get_absolute_url }}" style="min-width: 0" title="{{ item.title }}">{{ item.title }}</a>
+              <div class="dropdown">
+                <button type="button" class="btn btn-sm" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Options for {{ item.title }}">&#8943;</button>
+                <ul class="dropdown-menu">
+                  <li>
+                    <form method="post" action="{% url 'chat:rename' item.pk %}" data-rename="{{ item.title }}">
+                      {% csrf_token %}
+                      <input type="hidden" name="title">
+                      <button type="submit" class="dropdown-item">Rename</button>
+                    </form>
+                  </li>
+                  <li>
+                    <form method="post" action="{% url 'chat:delete' item.pk %}" data-delete="{{ item.title }}">
+                      {% csrf_token %}
+                      <button type="submit" class="dropdown-item text-danger">Delete</button>
+                    </form>
+                  </li>
+                </ul>
+              </div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="text-body-secondary small">No past chats yet</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
   </aside>
 
-  <div class="col d-flex flex-column">
-    <div class="flex-grow-1 d-flex flex-column justify-content-center text-center py-4">
-      <h1 class="h3">Ask about FCA regulations</h1>
-      <p class="text-body-secondary">Your conversation will appear here.</p>
+  <div class="col-md-9 col-xl-10 d-flex flex-column">
+    <div class="d-md-none pt-3">
+      <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="offcanvas" data-bs-target="#chat-sidebar" aria-controls="chat-sidebar">Chats</button>
     </div>
 
-    <form class="sticky-bottom bg-body py-3">
+    <h1 id="chat-title" class="h5 py-3 mb-0 text-break"{% if not chat %} hidden{% endif %}>{{ chat.title }}</h1>
+    {% if not chat %}
+    <div id="intro" class="flex-grow-1 d-flex flex-column justify-content-center text-center py-4">
+      <h1 class="h3">Ask about FCA regulations</h1>
+      <p class="text-body-secondary">Answers come from the uploaded documents, with their sources.</p>
+    </div>
+    {% endif %}
+
+    <div id="messages" class="flex-grow-1 {% if chat %}d-flex{% else %}d-none{% endif %} flex-column gap-3 pb-3"></div>
+
+    <form id="message-form" class="sticky-bottom bg-body py-3">
+      {% csrf_token %}
+      <div id="form-error" class="text-danger-emphasis small mb-2" role="alert"></div>
       <label for="message" class="visually-hidden">Message</label>
-      <div class="input-group">
-        <input type="text" id="message" class="form-control" placeholder="Ask a question" aria-describedby="message-help" disabled>
-        <button type="submit" class="btn btn-primary" disabled>Send</button>
+      <div class="d-flex gap-2">
+        <textarea id="message" name="message" class="form-control" rows="2" maxlength="4000" placeholder="Ask a question" aria-describedby="message-help" required autofocus></textarea>
+        <button type="submit" id="send" class="btn btn-primary">Send</button>
+        <button type="button" id="stop" class="btn btn-outline-danger" hidden>Stop</button>
       </div>
-      <div id="message-help" class="form-text">Chat isn't available yet.</div>
+      <div id="message-help" class="form-text">Enter sends, Shift+Enter adds a line. Check important answers against their sources.</div>
+      <div id="status" class="visually-hidden" role="status"></div>
     </form>
   </div>
 </div>
+
+<template id="user-template">
+  <div class="align-self-end bg-primary text-white rounded-3 px-3 py-2 text-break" style="max-width: 80%; white-space: pre-wrap"><span class="visually-hidden">You: </span><span class="content"></span></div>
+</template>
+
+<template id="assistant-template">
+  <div class="align-self-start bg-body-tertiary border rounded-3 px-3 py-2 text-break" style="max-width: 90%">
+    <span class="visually-hidden">ChatFCA: </span>
+    <div class="content overflow-auto"></div>
+    <div class="note small text-body-secondary"></div>
+    <div class="sources small border-top mt-2 pt-2" hidden>
+      <div class="fw-semibold">Sources</div>
+    </div>
+  </div>
+</template>
+
+{{ chat_messages|json_script:'saved-messages' }}
+
+<script src="https://cdn.jsdelivr.net/npm/marked@18.4.4/lib/marked.umd.js" integrity="sha384-jNEnTuqSGgoM4cVRjeXME34uTqvv20hwdAqBzDjqmbTZwzOIJeKLFnuBpgC8yIYU" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js" integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL" crossorigin="anonymous"></script>
+<script>
+  const form = document.getElementById('message-form');
+  const input = document.getElementById('message');
+  const sendButton = document.getElementById('send');
+  const stopButton = document.getElementById('stop');
+  const formError = document.getElementById('form-error');
+  const status = document.getElementById('status');
+  const list = document.getElementById('messages');
+  let request = null; // the AbortController of the answer being streamed
+
+  // No images or styles, so an answer can't make the browser load anything.
+  const SANITIZE = {
+    ALLOWED_TAGS: ['a', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
+      'li', 'ol', 'p', 'pre', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul'],
+    ALLOWED_ATTR: ['href', 'start'],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+  };
+
+  function addMessage(role) {
+    const row = document.getElementById(`${role}-template`).content.firstElementChild.cloneNode(true);
+    list.append(row);
+    return row;
+  }
+
+  function addUserMessage(text) {
+    const row = addMessage('user');
+    row.querySelector('.content').textContent = text;
+    return row;
+  }
+
+  function citedNumbers(text) {
+    const markers = text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g);
+    return new Set(Array.from(markers, (match) => match[1].split(',').map(Number)).flat());
+  }
+
+  function renderText(row, text) {
+    const content = row.querySelector('.content');
+    content.innerHTML = DOMPurify.sanitize(marked.parse(text), SANITIZE);
+    content.lastElementChild?.classList.add('mb-0');
+    for (const table of content.querySelectorAll('table')) table.className = 'table table-sm';
+    for (const heading of content.querySelectorAll('h1, h2, h3, h4, h5, h6')) heading.className = 'h6';
+    for (const link of content.querySelectorAll('a')) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+  }
+
+  function renderSources(row, text, sources) {
+    const cited = citedNumbers(text);
+    const box = row.querySelector('.sources');
+    for (const source of sources.filter(({ number }) => cited.has(number))) {
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      const quote = document.createElement('blockquote');
+      summary.textContent = `[${source.number}] ${source.name}${source.page ? `, page ${source.page}` : ''}`;
+      quote.textContent = source.text;
+      quote.className = 'border-start ps-2 my-2 text-body-secondary';
+      quote.style.whiteSpace = 'pre-wrap';
+      details.append(summary, quote);
+      box.append(details);
+      box.hidden = false;
+    }
+  }
+
+  function scrollToEnd() {
+    // Bootstrap turns on smooth scrolling, which lags behind streamed text.
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+  }
+
+  // Runs a change to the page, then follows new text unless the reader has scrolled up.
+  function keepAtBottom(change) {
+    const page = document.documentElement;
+    const atBottom = page.scrollHeight - window.scrollY - window.innerHeight < 80;
+    change();
+    if (atBottom) scrollToEnd();
+  }
+
+  async function* readEvents(response) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const lines = (buffer + value).split('\n');
+      buffer = lines.pop();
+      for (const line of lines) yield JSON.parse(line);
+    }
+  }
+
+  function showTitle(title) {
+    const heading = document.getElementById('chat-title');
+    heading.textContent = title;
+    heading.hidden = false;
+    document.title = `${title} | ChatFCA`;
+  }
+
+  function showStarted({ url, title }) {
+    document.getElementById('intro')?.remove();
+    showTitle(title);
+    history.replaceState(null, '', url); // later messages post to this address
+  }
+
+  async function refreshList() {
+    const response = await fetch(window.location.pathname);
+    if (!response.ok) return;
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    document.getElementById('chat-list').replaceWith(page.getElementById('chat-list'));
+  }
+
+  async function send(message) {
+    const data = new FormData(form); // carries the CSRF token and the message
+    const question = addUserMessage(message);
+    const row = addMessage('assistant');
+    const note = row.querySelector('.note');
+    let text = '';
+    let sources = [];
+    let problem = 'The connection was lost, so this answer is incomplete.';
+    let started = false;
+    let frame = null;
+
+    document.getElementById('intro')?.classList.replace('d-flex', 'd-none');
+    list.classList.replace('d-none', 'd-flex');
+    note.textContent = 'Searching the documents…';
+    status.textContent = 'Answering';
+    scrollToEnd();
+
+    const draw = () => {
+      frame = null;
+      keepAtBottom(() => renderText(row, text));
+    };
+
+    try {
+      const response = await fetch(window.location.pathname, { method: 'POST', body: data, signal: request.signal });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error ?? `Server error (${response.status})`);
+      }
+      for await (const event of readEvents(response)) {
+        if (event.type === 'start') {
+          started = true;
+          showStarted(event);
+          refreshList().catch(() => {}); // the list is only stale if this fails
+        } else if (event.type === 'sources') {
+          sources = event.sources;
+          note.textContent = 'Writing…';
+        } else if (event.type === 'text') {
+          note.textContent = '';
+          text += event.text;
+          frame ??= requestAnimationFrame(draw);
+        } else {
+          problem = event.error ?? '';
+        }
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        problem = 'You stopped this answer.';
+      } else if (!started) {
+        // Nothing was saved, so give the message back.
+        question.remove();
+        row.remove();
+        if (document.getElementById('intro')) {
+          document.getElementById('intro').classList.replace('d-none', 'd-flex');
+          list.classList.replace('d-flex', 'd-none');
+        }
+        input.value ||= message;
+        formError.textContent = error instanceof TypeError ? 'Could not reach the server.' : error.message;
+        status.textContent = '';
+        return;
+      }
+    }
+
+    if (frame) cancelAnimationFrame(frame);
+    keepAtBottom(() => {
+      renderText(row, text);
+      renderSources(row, text, sources);
+      note.textContent = problem;
+    });
+    status.textContent = problem || 'Answer finished';
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const message = input.value.trim();
+    if (request || !message) return;
+
+    request = new AbortController();
+    formError.textContent = '';
+    if (document.activeElement === sendButton) input.focus(); // hiding it would lose focus
+    sendButton.hidden = true;
+    stopButton.hidden = false;
+    const sending = send(message); // reads the form before it is cleared
+    input.value = '';
+    try {
+      await sending;
+    } finally {
+      request = null;
+      if (document.activeElement === stopButton) input.focus();
+      sendButton.hidden = false;
+      stopButton.hidden = true;
+    }
+  });
+
+  stopButton.addEventListener('click', () => {
+    request?.abort();
+    input.focus();
+  });
+
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  // Without leaving the page, which would cut off an answer being written.
+  async function changeChat(chatForm, title) {
+    const path = new URL(chatForm.action).pathname;
+    const response = await fetch(chatForm.action, { method: 'POST', body: new FormData(chatForm) });
+    if (!response.ok) throw new Error(`Server error (${response.status})`);
+    if (path === `${window.location.pathname}delete/`) {
+      window.location.assign("{% url 'chat:index' %}");
+      return;
+    }
+    if (path === `${window.location.pathname}rename/`) showTitle(title);
+    await refreshList();
+    document.querySelector('#chat-sidebar a').focus(); // the menu that had focus was replaced
+  }
+
+  // On document, so it also covers rows added by refreshList().
+  document.addEventListener('submit', async (event) => {
+    const chatForm = event.target;
+    const { rename: oldTitle, delete: deleteTitle } = chatForm.dataset;
+    if (!oldTitle && !deleteTitle) return;
+    event.preventDefault();
+
+    let title;
+    if (oldTitle) {
+      title = window.prompt('Rename chat', oldTitle)?.trim().slice(0, 200);
+      if (!title) return;
+      chatForm.elements.title.value = title;
+    } else if (!window.confirm(`Delete "${deleteTitle}"? This can't be undone.`)) {
+      return;
+    }
+    try {
+      await changeChat(chatForm, title);
+    } catch {
+      window.alert('That did not work. Reload the page and try again.');
+    }
+  });
+
+  for (const message of JSON.parse(document.getElementById('saved-messages').textContent)) {
+    if (message.role === 'user') {
+      addUserMessage(message.content);
+      continue;
+    }
+    const row = addMessage('assistant');
+    renderText(row, message.content);
+    renderSources(row, message.content, message.sources);
+    if (!message.complete) row.querySelector('.note').textContent = 'This answer is incomplete.';
+  }
+  scrollToEnd();
+</script>
 {% endblock %}

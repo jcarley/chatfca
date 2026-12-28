@@ -1,5 +1,6 @@
 import io
 import uuid
+from types import SimpleNamespace
 
 import docx
 import pytest
@@ -11,8 +12,13 @@ from prefect.logging import disable_run_logger
 
 from ingestion.flows import process_document
 from ingestion.models import Document
-from ingestion.services import OllamaEmbeddings, load_document, split_docs
-from ingestion.vectors import COLLECTION
+from ingestion.services import (
+    OllamaEmbeddings,
+    embed_question,
+    load_document,
+    split_docs,
+)
+from ingestion.vectors import COLLECTION, VECTOR_SIZE, save_chunks, search_chunks
 
 pytestmark = pytest.mark.django_db
 
@@ -104,7 +110,6 @@ def test_invalid_file_is_rejected(upload, upload_storage, name, content):
     assert saved_files(upload_storage) == []
 
 
-@pytest.mark.only
 def test_missing_file_is_rejected(client):
     response = client.post(reverse("ingestion:documents"))
 
@@ -481,3 +486,99 @@ def test_set_status_only_moves_updated_at(document_factory):
     document.refresh_from_db()
     assert document.created_at == created_at
     assert document.updated_at > updated_at
+
+
+def test_question_is_embedded_with_the_search_instruction(monkeypatch):
+    embedded = []
+
+    def embed(self, texts):
+        embedded.extend(texts)
+        return [[1.0] for _ in texts]
+
+    monkeypatch.setattr(OllamaEmbeddings, "embed_documents", embed)
+
+    assert embed_question("What is a PCA?") == [1.0]
+    [text] = embedded
+    assert text.startswith("Instruct: ")
+    assert text.endswith("\nQuery:What is a PCA?")
+
+
+@pytest.fixture
+def search_results(monkeypatch, qdrant):
+    """Fake the ranking, because the in-memory Qdrant can't run BM25 queries."""
+
+    def rank(*payloads):
+        points = [SimpleNamespace(payload=payload) for payload in payloads]
+        result = SimpleNamespace(points=points)
+        monkeypatch.setattr(qdrant, "query_points", lambda *args, **kwargs: result)
+
+    return rank
+
+
+def store(*texts):
+    """Store the texts as the chunks of one document and return their payloads."""
+    document_id = uuid.uuid7()
+    metadata = {"document_id": str(document_id)}
+    chunks = [TextDocument(text, metadata=metadata) for text in texts]
+    save_chunks(document_id, chunks, [[1.0] * VECTOR_SIZE for _ in chunks])
+    return [
+        {**metadata, "chunk": number, "text": text} for number, text in enumerate(texts)
+    ]
+
+
+PASSAGE = "§ 603.340 Appeal of an initial adverse determination."
+
+
+def test_search_skips_lone_headings_and_repeated_passages(search_results):
+    [heading] = store("§ 630.20")
+    [passage] = store(PASSAGE)
+    [copy] = store(PASSAGE.replace(" ", "\n"))
+    [other] = store(PASSAGE + " (a)")
+    search_results(heading, passage, copy, other)
+
+    assert search_chunks("appeal", [1.0]) == [passage, other]
+    assert search_chunks("appeal", [1.0], limit=1) == [passage]
+
+
+def test_search_adds_the_chunk_after_the_best_matches(search_results):
+    first, second, third = store(PASSAGE, "It continues here.", PASSAGE + " (b)")
+    # This copy ends its document, so what follows comes from the other one.
+    [copy] = store(PASSAGE)
+    search_results(copy, first, third)
+
+    found = search_chunks("appeal", [1.0])
+    assert [chunk["text"] for chunk in found] == [
+        first["text"],
+        second["text"],
+        third["text"],
+    ]
+    assert search_chunks("appeal", [1.0], extended=0) == [copy, third]
+
+
+FOOTER = (
+    "10 \n\n\nVerDate Sep<11>2014 14:58 May 06, 2025 Jkt 265042 PO 00000 Frm 00020 "
+    "Fmt 8010 Sfmt 8010 Y:\\SGML\\265042.XXX 265042\nskersey on DSK4WB1RN3PROD with CFR"
+)
+
+
+def test_search_continues_past_page_footers_and_headers(search_results):
+    first, footer, _, rest = store(PASSAGE, FOOTER, "§ 603.345", "It continues here.")
+    search_results(footer, first)
+
+    assert search_chunks("appeal", [1.0]) == [first, rest]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Closed on Friday.",
+        "§ 603.345 [Reserved]",
+        "Farm Credit Administration offices",
+        FOOTER + "\nThe rule goes on.",
+    ],
+)
+def test_search_finds_short_text_that_is_not_a_page_header(search_results, text):
+    [chunk] = store(text)
+    search_results(chunk)
+
+    assert search_chunks("question", [1.0]) == [chunk]

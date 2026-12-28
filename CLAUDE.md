@@ -75,20 +75,30 @@ Use Qdrant to store and search the extracted text, not Elasticsearch: self-manag
 - Chunks are in the `document_chunks` collection, defined in `ingestion/vectors.py`. The text index on `text` provides BM25 (`models.TextQuery` with `using="text"`).
 - Embeddings come from `qwen3-embedding:8b` on the Ollama server at `OLLAMA_URL` in `.env` (default `http://127.0.0.1:11434`). Ollama has no login, so don't open its port widely.
 - After changing the embedding model, delete the collection, restart the worker and process every document again. Vectors from different models can't be compared.
-- When searching, prefix the question with `Instruct: <task>\nQuery:`, as Qwen3 expects. Stored chunks get no prefix.
+- Search with `embed_question()` and `search_chunks()`. `embed_question()` adds the `Instruct: <task>\nQuery:` prefix that Qwen3 expects; stored chunks get no prefix.
+- The in-memory Qdrant used in tests can't run BM25 queries, so check changes to `search_chunks()` against the real one.
 - Don't add `langchain-qdrant`: it holds `qdrant-client` below 1.16, which can't create the BM25 index.
+
+## Chat
+
+- Answers come from `CHAT_MODEL` in `.env` (default `qwen3.8:27b`) on the same Ollama server. Run `ollama pull <model>` there before switching to another one.
+- `chat/services.py` finds the sources, builds the prompt and streams the answer as one JSON object per line: `start`, `sources`, `text`, then `done` or `error`. The page reads it with `fetch`, because axios can't stream in the browser.
+- When the browser disconnects, the server closes the `stream_answer()` generator, and its `finally` saves the partial answer with `complete=False`. Keep the generator synchronous while the app runs on WSGI.
+- `num_ctx` is set explicitly because Ollama silently cuts prompts that don't fit. Raise it if you send more sources or history.
+- `Message.sources` holds copies of every passage given to the model, cited or not. Text from a deleted document stays in every chat whose search found it.
+- Answers are untrusted HTML: always pass them through DOMPurify with the allowlist in `chat/index.html`.
 
 ## Frontend
 
 - Pages are Django templates that extend `templates/base.html`, which loads Bootstrap from the jsDelivr CDN. Style with Bootstrap classes; don't add Tailwind, React or a CSS build step.
 - `<main>` is a centered container by default. A page that needs another layout overrides the `main_class` block, as the chat page does.
 - When upgrading Bootstrap, update the version and the `integrity` hash in both the CSS and JS tags, or browsers will block the files.
-- The documents page loads axios from jsDelivr. Update its version and `integrity` hash together too.
+- The documents page loads axios from jsDelivr, and the chat page loads marked and DOMPurify. Update their versions and `integrity` hashes together too.
 
 ## Structure
 
 - `config/` is the Django project package (settings, root URLs, WSGI/ASGI), not an app. Feature code goes in separate apps at the repository root, next to `manage.py`.
 - `home/` is the app for public pages, starting with the home page at `/`. Everything is public for now; when login is added, only this app's pages stay public.
-- `chat/` is the app for the chat page at `/chat/`. It is only the interface so far: nothing is sent or saved.
+- `chat/` is the app for the chat page at `/chat/`. Chats are saved and, until login is added, visible to everyone.
 - `ingestion/` is the app for getting documents in. Its page at `/ingestion/documents/` lists, uploads and deletes documents.
 - `.python-version` pins the standard (GIL) build of Python 3.15 because `psycopg[binary]` has no free-threaded wheels.
