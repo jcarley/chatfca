@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import docx
 import pytest
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from langchain_core.documents import Document as TextDocument
@@ -18,7 +19,7 @@ from ingestion.services import (
     load_document,
     split_docs,
 )
-from ingestion.vectors import COLLECTION, VECTOR_SIZE, save_chunks, search_chunks
+from ingestion.vectors import COLLECTION, save_chunks, search_chunks
 
 pytestmark = pytest.mark.django_db
 
@@ -520,7 +521,7 @@ def store(*texts):
     document_id = uuid.uuid7()
     metadata = {"document_id": str(document_id)}
     chunks = [TextDocument(text, metadata=metadata) for text in texts]
-    save_chunks(document_id, chunks, [[1.0] * VECTOR_SIZE for _ in chunks])
+    save_chunks(document_id, chunks, [[1.0] * settings.VECTOR_SIZE for _ in chunks])
     return [
         {**metadata, "chunk": number, "text": text} for number, text in enumerate(texts)
     ]

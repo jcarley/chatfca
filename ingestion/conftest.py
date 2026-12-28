@@ -1,6 +1,7 @@
 import hashlib
 
 import pytest
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.db import models
@@ -8,7 +9,7 @@ from django_factories import Factory
 from qdrant_client import QdrantClient
 
 from ingestion.models import Document
-from ingestion.vectors import VECTOR_SIZE, create_collection
+from ingestion.vectors import create_collection
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +46,7 @@ def fake_embeddings(monkeypatch):
     """Keep every test off the Ollama server."""
     monkeypatch.setattr(
         "ingestion.services.OllamaEmbeddings.embed_documents",
-        lambda self, texts: [[1.0] * VECTOR_SIZE for _ in texts],
+        lambda self, texts: [[1.0] * settings.VECTOR_SIZE for _ in texts],
     )
 
 

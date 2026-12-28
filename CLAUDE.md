@@ -73,8 +73,8 @@ Use Qdrant to store and search the extracted text, not Elasticsearch: self-manag
 - The image is pinned in `compose.yaml`. Don't switch it to `latest`.
 
 - Chunks are in the `document_chunks` collection, defined in `ingestion/vectors.py`. The text index on `text` provides BM25 (`models.TextQuery` with `using="text"`).
-- Embeddings come from `qwen3-embedding:8b` on the Ollama server at `OLLAMA_URL` in `.env` (default `http://127.0.0.1:11434`). Ollama has no login, so don't open its port widely.
-- After changing the embedding model, delete the collection, restart the worker and process every document again. Vectors from different models can't be compared.
+- Embeddings come from `EMBEDDED_MODEL` in `.env` (default `qwen3-embedding:8b`) on the Ollama server at `OLLAMA_URL` in `.env` (default `http://127.0.0.1:11434`). Ollama has no login, so don't open its port widely.
+- After changing the embedding model, set `VECTOR_SIZE` in `.env` to its vector length, delete the collection, restart the worker and process every document again. Vectors from different models can't be compared.
 - Search with `embed_question()` and `search_chunks()`. `embed_question()` adds the `Instruct: <task>\nQuery:` prefix that Qwen3 expects; stored chunks get no prefix.
 - The in-memory Qdrant used in tests can't run BM25 queries, so check changes to `search_chunks()` against the real one.
 - Don't add `langchain-qdrant`: it holds `qdrant-client` below 1.16, which can't create the BM25 index.

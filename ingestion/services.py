@@ -64,7 +64,7 @@ def split_docs(documents, chunk_size=1500, chunk_overlap=200):
 
 def _embeddings():
     return OllamaEmbeddings(
-        model="qwen3-embedding:8b",
+        model=settings.EMBEDDED_MODEL,
         base_url=settings.OLLAMA_URL,
         # Generous, because several documents can be waiting for the same model.
         client_kwargs={"timeout": 300},

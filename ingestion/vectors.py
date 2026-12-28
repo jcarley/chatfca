@@ -7,7 +7,6 @@ from django.conf import settings
 from qdrant_client import QdrantClient, models
 
 COLLECTION = "document_chunks"
-VECTOR_SIZE = 4096  # what qwen3-embedding:8b returns
 
 # Chunks holding nothing but the page headers and footers printed in the CFR.
 PAGE_FURNITURE = re.compile(
@@ -34,7 +33,7 @@ def create_collection():
         client.create_collection(
             COLLECTION,
             vectors_config=models.VectorParams(
-                size=VECTOR_SIZE, distance=models.Distance.COSINE
+                size=settings.VECTOR_SIZE, distance=models.Distance.COSINE
             ),
         )
     client.create_payload_index(
