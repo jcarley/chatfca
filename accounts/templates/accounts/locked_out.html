@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+
+{% block title %}Too many failed sign-ins | ChatFCA{% endblock %}
+
+{% block content %}
+<h1 class="h3">Too many failed sign-ins</h1>
+<p>Sign-in is blocked for this email address. Please wait up to {% widthratio cooloff_timedelta.total_seconds 60 1 %} minutes and try again, or ask an administrator.</p>
+<a href="{% url 'accounts:login' %}" class="btn btn-primary">Back to sign in</a>
+{% endblock %}

@@ -2,13 +2,17 @@ from django.contrib.auth import views
 from django.contrib.auth.decorators import login_not_required
 from django.urls import path, reverse_lazy
 
+from .forms import SignInForm
+
 app_name = "accounts"
 
 urlpatterns = [
     path(
         "login/",
         views.LoginView.as_view(
-            template_name="accounts/login.html", redirect_authenticated_user=True
+            template_name="accounts/login.html",
+            authentication_form=SignInForm,
+            redirect_authenticated_user=True,
         ),
         name="login",
     ),

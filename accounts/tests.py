@@ -1,4 +1,11 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
 import pytest
+from axes.models import AccessAttempt
+from django.db import connection
+from django.db.models import F, Sum
+from django.test import Client
 from django.urls import reverse
 
 pytestmark = pytest.mark.django_db
@@ -46,6 +53,87 @@ def test_wrong_password_is_rejected(client, user):
 
     assert "Please enter a correct email address and password" in response.text
     assert "_auth_user_id" not in client.session
+
+
+def fail_sign_in(client, email, times):
+    for _ in range(times):
+        response = sign_in(client, email, "wrong")
+    return response
+
+
+def test_too_many_failures_block_the_email(client, user, django_user_model):
+    other = django_user_model.objects.create_user("other@example.com", PASSWORD)
+
+    assert fail_sign_in(client, user.email, 4).status_code == 200
+    response = fail_sign_in(client, "JO@example.com", 1)
+    assert response.status_code == 429
+    assert "wait up to 15 minutes" in response.text
+
+    elsewhere = Client(REMOTE_ADDR="203.0.113.9", HTTP_USER_AGENT="Other browser")
+    for blocked in [client, elsewhere]:
+        assert sign_in(blocked, "Jo@Example.com").status_code == 429
+        assert "_auth_user_id" not in blocked.session
+    assert sign_in(client, other.email).status_code == 302
+
+
+def test_failures_from_many_places_add_up(user):
+    for n in range(5):
+        response = sign_in(Client(REMOTE_ADDR=f"203.0.113.{n}"), user.email, "wrong")
+
+    assert response.status_code == 429
+
+
+def test_unknown_emails_are_blocked_too(client):
+    assert fail_sign_in(client, "nobody@example.com", 4).status_code == 200
+    assert fail_sign_in(client, "nobody@example.com", 1).status_code == 429
+
+
+def test_block_ends_even_if_someone_kept_trying(client, user):
+    def pass_time(minutes):
+        AccessAttempt.objects.update(
+            attempt_time=F("attempt_time") - timedelta(minutes=minutes)
+        )
+
+    fail_sign_in(client, user.email, 5)
+    pass_time(14)
+    assert fail_sign_in(client, user.email, 1).status_code == 429
+    pass_time(2)
+    assert sign_in(client, user.email).status_code == 302
+
+
+def test_signing_in_clears_earlier_failures(client, user):
+    for _ in range(2):
+        fail_sign_in(client, user.email, 4)
+        assert sign_in(client, user.email).status_code == 302
+        client.logout()
+
+
+def test_block_covers_the_admin(client, django_user_model):
+    admin = django_user_model.objects.create_superuser("admin@example.com", PASSWORD)
+    data = {"username": admin.email, "password": PASSWORD}
+    fail_sign_in(client, admin.email, 5)
+
+    assert client.post(reverse("admin:login"), data).status_code == 429
+    assert "_auth_user_id" not in client.session
+
+
+@pytest.mark.django_db(transaction=True)  # so the threads see each other's rows
+@pytest.mark.parametrize("page", ["accounts:login", "admin:login"])
+def test_simultaneous_guesses_do_not_exceed_the_limit(page, user):
+    def guess(n):
+        try:
+            data = {"username": user.email, "password": "wrong"}
+            return Client().post(reverse(page), data).status_code
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(20) as pool:
+        statuses = list(pool.map(guess, range(20)))
+
+    # Refused attempts aren't recorded, so this is how many passwords were checked.
+    checked = AccessAttempt.objects.aggregate(n=Sum("failures_since_start"))["n"]
+    assert checked == 5
+    assert statuses.count(429) == 16  # the fifth failure and the 15 refused
 
 
 def test_deactivating_a_user_removes_access(client, user):

@@ -50,6 +50,9 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
 
 - Users are `accounts.User` and sign in with their email, which is stored in lowercase. There is no `username`. Refer to the model as `settings.AUTH_USER_MODEL` in models and `get_user_model()` elsewhere.
 - Super admins add users and reset forgotten passwords in Django Admin. There is no self-registration or password reset by email.
+- Five failed sign-ins block an email address for up to 15 minutes (failures from each browser and IP address expire separately), on the sign-in page and in Django Admin (django-axes, `AXES_*` in settings). To unblock one sooner, delete its rows under Axes > Access attempts in Django Admin, or run `uv run python manage.py axes_reset_username <email>` with the email in lowercase. Resetting the password doesn't unblock it.
+- Any new way to sign in with a password must use `OneAtATimeMixin` from `accounts/forms.py`, as both sign-in forms do. Without it, guesses sent at the same moment get past the limit.
+- Don't add `ip_address` to `AXES_LOCKOUT_PARAMETERS` until axes is set up to read the visitor's real IP address. Behind a reverse proxy everyone shares the proxy's address, so one person's failures would block everybody.
 - `LoginRequiredMiddleware` makes every view private. Mark a public one with `@login_not_required`.
 - Every active account can chat. Deactivate an account to remove its access; deleting it also deletes its chats.
 - The documents page needs the `ingestion.manage_documents` permission. Grant it by adding the user to the "Document managers" group, which a migration creates. The Documents section in Django Admin uses Django's own staff permissions instead.
